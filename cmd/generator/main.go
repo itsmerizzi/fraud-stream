@@ -11,12 +11,16 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -41,6 +45,7 @@ func main() {
 		compression = flag.String("compression", "lz4", "none, lz4, snappy or zstd")
 		acks        = flag.String("acks", "all", "all, leader or none; anything but all turns idempotence off")
 		buffered    = flag.Int("max-buffered", 100_000, "records buffered in the client before Produce blocks")
+		metrics     = flag.String("metrics-addr", ":2112", "address of the /metrics HTTP server")
 	)
 	// Environment variables provide the defaults; flags given on the command line win.
 	flag.VisitAll(func(f *flag.Flag) {
@@ -94,14 +99,23 @@ func main() {
 	log.Printf("producing to %s/%s: rate=%v cards=%d fraud=%v seed=%d compression=%s acks=%s linger=%v",
 		*broker, *topic, *rate, *cards, *fraud, *seed, *compression, *acks, *linger)
 
+	mProduced := promauto.NewCounter(prometheus.CounterOpts{
+		Name: "generator_records_produced_total", Help: "Records acknowledged by the broker."})
+	mErrors := promauto.NewCounter(prometheus.CounterOpts{
+		Name: "generator_produce_errors_total", Help: "Records that failed to produce."})
+	http.Handle("/metrics", promhttp.Handler())
+	go func() { log.Fatal(http.ListenAndServe(*metrics, nil)) }()
+
 	var acked, failed atomic.Int64
 	promise := func(_ *kgo.Record, err error) {
 		if err != nil {
+			mErrors.Inc()
 			if failed.Add(1) <= 5 {
 				log.Printf("produce error: %v", err)
 			}
 			return
 		}
+		mProduced.Inc()
 		acked.Add(1)
 	}
 
