@@ -33,3 +33,25 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
+
+  # Run with `make generate`; flags go after the service name, see README.
+  generator:
+    profiles: ["generator"]
+    image: golang:1.25-alpine
+    working_dir: /app
+    entrypoint: ["go", "run", "./cmd/generator"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      GEN_BROKER: kafka:19092
+    volumes:
+      - .:/app
+      - fs-gomod:/go/pkg/mod
+      - fs-gobuild:/root/.cache/go-build
+
+volumes:
+  fs-gomod:
+    name: fs-gomod
+  fs-gobuild:
+    name: fs-gobuild

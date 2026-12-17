@@ -3,7 +3,7 @@ DOCKER_GO := docker run --rm -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -
 GO := $(DOCKER_GO) $(GO_IMAGE)
 LINT_IMAGE := golangci/golangci-lint:v2.15.0
 
-.PHONY: up down topics test fmt vet lint tidy
+.PHONY: up down topics generate test fmt vet lint tidy
 
 up:
 	docker compose up -d --wait
@@ -14,6 +14,13 @@ down:
 # Lists the topics in the broker.
 topics:
 	docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:19092 --list
+
+# Publishes simulated transactions. Example: make generate RATE=5000 DURATION=30s ARGS="-fraud-ratio=0.05"
+RATE ?= 0
+DURATION ?= 30s
+ARGS ?=
+generate:
+	docker compose --profile generator run --rm generator -rate=$(RATE) -duration=$(DURATION) $(ARGS)
 
 test:
 	$(GO) go test ./...
