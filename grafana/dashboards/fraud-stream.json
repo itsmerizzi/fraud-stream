@@ -1,0 +1,72 @@
+{
+  "uid": "fraud-stream",
+  "title": "fraud-stream",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Throughput in and out (events/s)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "generator produced", "expr": "sum(rate(generator_records_produced_total[15s]))" },
+        { "refId": "B", "legendFormat": "engine consumed", "expr": "sum(rate(engine_records_consumed_total[15s]))" },
+        { "refId": "C", "legendFormat": "decisions acknowledged", "expr": "sum(rate(engine_decisions_total[15s]))" }
+      ]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Consumer lag per partition (records)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "partition {{partition}}", "expr": "kafka_consumergroup_lag{consumergroup=\"fraud-engine\", topic=\"transactions\"}" }
+      ]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "End-to-end latency (record created to decision acknowledged)",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "p50", "expr": "histogram_quantile(0.5, sum by (le) (rate(engine_end_to_end_latency_seconds_bucket[30s])))" },
+        { "refId": "B", "legendFormat": "p99", "expr": "histogram_quantile(0.99, sum by (le) (rate(engine_end_to_end_latency_seconds_bucket[30s])))" }
+      ]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Decisions by result (per second)",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{result}}", "expr": "sum by (result) (rate(engine_decisions_total[15s]))" }
+      ]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Rebalances and dropped state",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "rebalances ({{event}})", "expr": "sum by (event) (engine_rebalances_total)" },
+        { "refId": "B", "legendFormat": "cards dropped (total)", "expr": "sum(engine_cards_dropped_total)" },
+        { "refId": "C", "legendFormat": "cards in state", "expr": "sum(engine_cards_in_state)" }
+      ]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Engine batch size (p50 / p99 records per poll) and produce errors",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "batch p50", "expr": "histogram_quantile(0.5, sum by (le) (rate(engine_batch_size_bucket[30s])))" },
+        { "refId": "B", "legendFormat": "batch p99", "expr": "histogram_quantile(0.99, sum by (le) (rate(engine_batch_size_bucket[30s])))" },
+        { "refId": "C", "legendFormat": "generator produce errors/s", "expr": "sum(rate(generator_produce_errors_total[15s]))" }
+      ]
+    }
+  ]
+}

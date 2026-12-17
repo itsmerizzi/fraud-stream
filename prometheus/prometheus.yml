@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  # Engine replicas: `engine` resolves to one A record per replica.
+  - job_name: engine
+    dns_sd_configs:
+      - names: [engine]
+        type: A
+        port: 2112
+        refresh_interval: 5s
+  # Generator containers are started by `make generate` / `make stress` as generator-1..4; absent ones show as down.
+  - job_name: generator
+    static_configs:
+      - targets: [generator-1:2112, generator-2:2112, generator-3:2112, generator-4:2112]
+  - job_name: kafka
+    static_configs:
+      - targets: [kafka-exporter:9308]
