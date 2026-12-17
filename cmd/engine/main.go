@@ -77,11 +77,15 @@ func main() {
 		kgo.RequiredAcks(kgo.AllISRAcks()),
 		kgo.OnPartitionsAssigned(func(_ context.Context, _ *kgo.Client, m map[string][]int32) {
 			store.Assign(m[*in])
-			log.Printf("rebalance: gained partitions %v", m[*in])
+			if len(m[*in]) > 0 { // cooperative rebalances call back with empty sets too
+				log.Printf("rebalance: gained partitions %v", m[*in])
+			}
 		}),
 		kgo.OnPartitionsRevoked(func(_ context.Context, _ *kgo.Client, m map[string][]int32) {
 			n := store.Revoke(m[*in])
-			log.Printf("rebalance: lost partitions %v, dropped state of %d cards", m[*in], n)
+			if len(m[*in]) > 0 {
+				log.Printf("rebalance: lost partitions %v, dropped state of %d cards", m[*in], n)
+			}
 		}),
 		kgo.OnPartitionsLost(func(_ context.Context, _ *kgo.Client, m map[string][]int32) {
 			n := store.Revoke(m[*in])

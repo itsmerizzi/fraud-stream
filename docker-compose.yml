@@ -61,6 +61,7 @@ services:
         condition: service_healthy
     environment:
       ENGINE_BROKER: kafka:19092
+      ENGINE_GROUP: ${ENGINE_GROUP:-fraud-engine}
     volumes:
       - .:/app
       - fs-gomod:/go/pkg/mod
