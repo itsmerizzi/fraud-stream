@@ -50,6 +50,23 @@ services:
       - fs-gomod:/go/pkg/mod
       - fs-gobuild:/root/.cache/go-build
 
+  # Run with `make engine REPLICAS=3`; every replica joins the same consumer group.
+  engine:
+    profiles: ["engine"]
+    image: golang:1.25-alpine
+    working_dir: /app
+    entrypoint: ["go", "run", "./cmd/engine"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      ENGINE_BROKER: kafka:19092
+      ENGINE_GROUP: ${ENGINE_GROUP:-fraud-engine}
+    volumes:
+      - .:/app
+      - fs-gomod:/go/pkg/mod
+      - fs-gobuild:/root/.cache/go-build
+
 volumes:
   fs-gomod:
     name: fs-gomod

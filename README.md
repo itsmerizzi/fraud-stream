@@ -33,6 +33,9 @@ make up       # Kafka (1 broker, KRaft) + Kafka UI at http://localhost:8080
 make topics   # list topics in the broker
 make test     # go test
 make generate RATE=5000 DURATION=30s   # publish transactions (needs `make up`)
+make engine REPLICAS=3   # rules engine replicas (needs `make up`)
+make lag      # consumer group lag per partition
+make detection   # decisions vs generator labels
 make down
 ```
 
@@ -56,13 +59,36 @@ Events are JSON (`transaction_id` UUID v7, `card_id`, `amount_cents` integer, `c
 | `-acks` | `all` | `all` (idempotent producer), `leader`, `none` |
 | `-max-buffered` | 100000 | records buffered before `Produce` blocks |
 
+### Rules engine
+
+`make engine REPLICAS=3` starts `cmd/engine` replicas (compose profile `engine`, same as `docker compose --profile engine up -d --scale engine=3 engine`); `make engine-logs` follows them and `make engine-stop` stops them. They join consumer group `fraud-engine` on `transactions` (`ENGINE_GROUP=other make engine` uses another group, which re-reads from the start), keep per-card state in memory and publish one decision per transaction to `decisions` (created with the same partition count), keyed by card ID. Each flag also reads `ENGINE_<NAME>`.
+
+Decision JSON: `transaction_id`, `card_id`, `decision` (`approved` or `suspicious`), `rules`, `instance`, `processed_at`. The generator's `x-injected-pattern` header is copied onto the decision as a label; the rules never read it.
+
+**Velocity rule**: a card is suspicious when the new event is the Nth or later in `(t - window, t]` of event time (defaults 5 in 60 s). Out-of-order events are kept in order; a late event is judged only by the events before it in event time. Old events are evicted, and idle cards are swept every 10 s.
+
+**Partition ownership is state ownership.** State is a map per partition. When a rebalance moves a partition, the old owner drops its cards and the new owner starts empty, so a card can miss a detection right after a rebalance. The engine logs `gained partitions` / `lost partitions, dropped state of N cards` on every rebalance; try `make engine REPLICAS=1`, run the generator, then `make engine REPLICAS=3`. Changelog restore comes in phase 5.
+
+Offsets are committed only after the broker acknowledged the batch's decisions (at-least-once; duplicates are possible on a crash, phase 4 fixes it).
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-broker` | `localhost:9092` (`kafka:19092` in compose) | bootstrap address |
+| `-topic`, `-decisions-topic` | `transactions`, `decisions` | input and output |
+| `-group` | `fraud-engine` | consumer group |
+| `-instance` | hostname | name in every decision |
+| `-velocity-threshold`, `-velocity-window` | 5, 60s | the rule |
+| `-partitions` | 12 | only if the engine has to create `transactions` |
+
+`make detection` reads `decisions` and prints, per injected pattern and for legit events, how many were flagged `suspicious`. Use it on a fresh topic (`make down && make up`). Only the velocity rule exists, so only `velocity_burst` is meant to be caught.
+
 ## Phases
 
 The detailed plan (in Portuguese) is in [docs/plano.md](docs/plano.md).
 
-- [ ] 0. Skeleton
+- [x] 0. Skeleton
 - [x] 1. Transaction generator
-- [ ] 2. Rules engine v1
+- [x] 2. Rules engine v1
 - [ ] 3. Metrics and the first stress run
 - [ ] 4. Exactly-once and the kill-a-consumer test
 - [ ] 5. State with changelog topic, amount and impossible-travel rules
