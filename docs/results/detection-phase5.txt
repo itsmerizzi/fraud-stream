@@ -1,6 +1,5 @@
-docker run --rm --network host -v /home/acer/projects/personal-projects/fraud-stream:/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build golang:1.25-alpine go run ./cmd/detection
 pattern                 total    flagged     missed  flagged%   instances caught / injected; rules fired
 velocity_burst           7860       6485       1375    82.51%   390 / 390; impossible_travel=1 velocity=6484
 amount_spike              375        170        205    45.33%   170 / 372; amount_spike=170 velocity=5
 impossible_travel         772        386        386    50.00%   383 / 383; impossible_travel=386 velocity=2
-legit                  170994       2473          -     1.45%   false positive rate; impossible_travel=325 velocity=2151
+legit                  170994       2472          -     1.45%   false positive rate; impossible_travel=325 velocity=2150
