@@ -2,14 +2,14 @@
 # Steps the generator rate against REPLICAS engine replicas and prints one row per
 # step: is lag flat or growing? Needs `make up`. Usage:
 #   scripts/stress.sh REPLICAS "RATES" STEP_SECONDS GENERATORS
-#   scripts/stress.sh 1 "50000 100000 200000 300000 400000" 120 4
+#   scripts/stress.sh 1 "50000 100000 200000 300000 400000" 90 6
 # The ramp stops after the first rate the engine cannot sustain. Use a fresh
 # topic (make down && make up) for every run, so lag from older runs does not leak in.
 set -eu
 REPLICAS=${1:-1}
 RATES=${2:-"50000 100000 200000 300000 400000"}
-STEP=${3:-120}
-GENS=${4:-4}
+STEP=${3:-90}
+GENS=${4:-6}
 PROM=http://localhost:9090/api/v1/query
 LAG='sum(kafka_consumergroup_lag{consumergroup="fraud-engine",topic="transactions"})'
 

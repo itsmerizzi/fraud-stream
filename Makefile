@@ -42,10 +42,10 @@ detection:
 	docker run --rm --network host -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build $(GO_IMAGE) go run ./cmd/detection
 
 # Steps the generator rate against REPLICAS engine replicas and prints where lag stops being flat.
-# Example: make stress REPLICAS=3 RATES="100000 200000 300000" STEP=120 GENERATORS=4
+# Example: make stress REPLICAS=3 RATES="100000 200000 300000" STEP=90 GENERATORS=6
 RATES ?= 50000 100000 200000 300000 400000
-STEP ?= 120
-GENERATORS ?= 4
+STEP ?= 90
+GENERATORS ?= 6
 stress:
 	scripts/stress.sh $(REPLICAS) "$(RATES)" $(STEP) $(GENERATORS)
 
