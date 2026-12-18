@@ -1,0 +1,71 @@
+docker compose --profile engine run --rm --no-deps --entrypoint sh engine -c 'wget -qO /tmp/p.gz "http://engine:2112/debug/pprof/profile?seconds=30" && go tool pprof -top -nodecount=25 /tmp/p.gz && go tool pprof -top -cum -nodecount=25 /tmp/p.gz'
+ Container fraud-stream-engine-run-a4f111af56c6 Creating 
+ Container fraud-stream-engine-run-a4f111af56c6 Created 
+File: engine
+Build ID: 0ece279b292839d15b5da190d3fa695fe7b77b55
+Type: cpu
+Time: 2026-12-18 13:22:03 UTC
+Duration: 30.12s, Total samples = 60.89s (202.18%)
+Showing nodes accounting for 38.28s, 62.87% of 60.89s total
+Dropped 601 nodes (cum <= 0.30s)
+Showing top 25 nodes out of 147
+      flat  flat%   sum%        cum   cum%
+     6.86s 11.27% 11.27%      7.55s 12.40%  runtime.findObject
+     3.60s  5.91% 17.18%      3.62s  5.95%  runtime.(*mspan).heapBitsSmallForAddr
+     3.16s  5.19% 22.37%     21.50s 35.31%  runtime.scanobject
+     2.64s  4.34% 26.70%      2.67s  4.38%  runtime.(*gcBits).bitp (inline)
+     2.39s  3.93% 30.63%      2.39s  3.93%  runtime.(*mspan).base (inline)
+     1.75s  2.87% 33.50%      3.45s  5.67%  encoding/json.checkValid
+     1.67s  2.74% 36.25%      3.83s  6.29%  github.com/pierrec/lz4/v4/internal/lz4block.(*Compressor).CompressBlock
+     1.63s  2.68% 38.92%      1.63s  2.68%  internal/runtime/maps.ctrlGroup.matchH2 (inline)
+     1.61s  2.64% 41.57%      1.61s  2.64%  memeqbody
+     1.58s  2.59% 44.16%      1.58s  2.59%  runtime.memmove
+     1.15s  1.89% 46.05%      1.15s  1.89%  github.com/pierrec/lz4/v4/internal/lz4block.(*Compressor).get (inline)
+     1.06s  1.74% 47.79%      1.12s  1.84%  encoding/json.stateInString
+        1s  1.64% 49.43%         1s  1.64%  time.runtimeNow
+     0.88s  1.45% 50.88%      0.88s  1.45%  internal/runtime/syscall.Syscall6
+     0.84s  1.38% 52.26%      0.84s  1.38%  runtime.nextFreeFast (inline)
+     0.78s  1.28% 53.54%      0.78s  1.28%  encoding/json.unquoteBytes
+     0.76s  1.25% 54.79%      0.76s  1.25%  runtime.memclrNoHeapPointers
+     0.73s  1.20% 55.99%      1.15s  1.89%  encoding/json.appendCompact
+     0.72s  1.18% 57.17%      0.72s  1.18%  aeshashbody
+     0.69s  1.13% 58.30%      0.82s  1.35%  encoding/json.(*decodeState).rescanLiteral
+     0.60s  0.99% 59.29%      3.75s  6.16%  runtime.mapaccess1_faststr
+     0.58s  0.95% 60.24%      6.37s 10.46%  encoding/json.(*decodeState).object
+     0.55s   0.9% 61.14%      0.92s  1.51%  github.com/itsmerizzi/fraud-stream/internal/engine.(*Card).Encode
+     0.54s  0.89% 62.03%      0.58s  0.95%  encoding/json.appendString[go.shape.string]
+     0.51s  0.84% 62.87%      0.58s  0.95%  github.com/itsmerizzi/fraud-stream/internal/engine.Velocity.Sweep
+File: engine
+Build ID: 0ece279b292839d15b5da190d3fa695fe7b77b55
+Type: cpu
+Time: 2026-12-18 13:22:03 UTC
+Duration: 30.12s, Total samples = 60.89s (202.18%)
+Showing nodes accounting for 12.11s, 19.89% of 60.89s total
+Dropped 601 nodes (cum <= 0.30s)
+Showing top 25 nodes out of 147
+      flat  flat%   sum%        cum   cum%
+     0.01s 0.016% 0.016%     29.01s 47.64%  main.main
+         0     0% 0.016%     29.01s 47.64%  runtime.main
+         0     0% 0.016%     23.24s 38.17%  runtime.systemstack
+     0.01s 0.016% 0.033%     23.15s 38.02%  github.com/twmb/franz-go/pkg/kgo.Fetches.EachRecord
+     0.47s  0.77%   0.8%     23.03s 37.82%  main.main.func8
+         0     0%   0.8%     22.23s 36.51%  runtime.gcBgMarkWorker
+     0.01s 0.016%  0.82%     22.21s 36.48%  runtime.gcBgMarkWorker.func2
+     0.38s  0.62%  1.45%     22.20s 36.46%  runtime.gcDrain
+     3.16s  5.19%  6.63%     21.50s 35.31%  runtime.scanobject
+         0     0%  6.63%     15.05s 24.72%  runtime.gcDrainMarkWorkerIdle (inline)
+         0     0%  6.63%     10.11s 16.60%  encoding/json.Unmarshal
+     6.86s 11.27% 17.90%      7.55s 12.40%  runtime.findObject
+         0     0% 17.90%      7.15s 11.74%  runtime.gcDrainMarkWorkerDedicated (inline)
+     0.02s 0.033% 17.93%      6.43s 10.56%  encoding/json.(*decodeState).unmarshal
+     0.10s  0.16% 18.10%      6.40s 10.51%  encoding/json.(*decodeState).value
+     0.58s  0.95% 19.05%      6.37s 10.46%  encoding/json.(*decodeState).object
+     0.43s  0.71% 19.76%      6.31s 10.36%  runtime.greyobject
+         0     0% 19.76%      5.45s  8.95%  github.com/twmb/franz-go/pkg/kgo.(*broker).handleReq
+         0     0% 19.76%      5.45s  8.95%  github.com/twmb/franz-go/pkg/kgo.(*broker).handleReqs
+         0     0% 19.76%      5.38s  8.84%  github.com/twmb/franz-go/pkg/kgo.(*brokerCxn).writeRequest
+         0     0% 19.76%      5.28s  8.67%  github.com/twmb/franz-go/pkg/kmsg.(*RequestFormatter).AppendRequest
+     0.01s 0.016% 19.77%      5.27s  8.65%  github.com/twmb/franz-go/pkg/kgo.(*produceRequest).AppendTo
+     0.03s 0.049% 19.82%      5.24s  8.61%  github.com/twmb/franz-go/pkg/kgo.seqRecBatch.appendTo
+     0.04s 0.066% 19.89%      4.72s  7.75%  github.com/itsmerizzi/fraud-stream/internal/engine.(*Store).Dirty (inline)
+         0     0% 19.89%      4.52s  7.42%  github.com/twmb/franz-go/pkg/kgo.(*compressor).Compress

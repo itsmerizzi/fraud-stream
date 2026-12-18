@@ -1,0 +1,72 @@
+scripts/killtest.sh exactly-once 5000000 50000
+ Network fraud-stream-p4_default Creating 
+ Network fraud-stream-p4_default Created 
+ Container fraud-stream-p4-kafka-1 Creating 
+ Container fraud-stream-p4-prometheus-1 Creating 
+ Container fraud-stream-p4-prometheus-1 Created 
+ Container fraud-stream-p4-grafana-1 Creating 
+ Container fraud-stream-p4-kafka-1 Created 
+ Container fraud-stream-p4-kafka-exporter-1 Creating 
+ Container fraud-stream-p4-kafka-ui-1 Creating 
+ Container fraud-stream-p4-grafana-1 Created 
+ Container fraud-stream-p4-kafka-exporter-1 Created 
+ Container fraud-stream-p4-kafka-ui-1 Created 
+ Container fraud-stream-p4-prometheus-1 Starting 
+ Container fraud-stream-p4-kafka-1 Starting 
+ Container fraud-stream-p4-prometheus-1 Started 
+ Container fraud-stream-p4-grafana-1 Starting 
+ Container fraud-stream-p4-kafka-1 Started 
+ Container fraud-stream-p4-kafka-1 Waiting 
+ Container fraud-stream-p4-grafana-1 Started 
+ Container fraud-stream-p4-kafka-1 Healthy 
+ Container fraud-stream-p4-kafka-ui-1 Starting 
+ Container fraud-stream-p4-kafka-exporter-1 Starting 
+ Container fraud-stream-p4-kafka-ui-1 Started 
+ Container fraud-stream-p4-kafka-exporter-1 Started 
+ Container fraud-stream-p4-grafana-1 Waiting 
+ Container fraud-stream-p4-kafka-1 Waiting 
+ Container fraud-stream-p4-kafka-ui-1 Waiting 
+ Container fraud-stream-p4-kafka-exporter-1 Waiting 
+ Container fraud-stream-p4-prometheus-1 Waiting 
+ Container fraud-stream-p4-kafka-ui-1 Healthy 
+ Container fraud-stream-p4-kafka-exporter-1 Healthy 
+ Container fraud-stream-p4-prometheus-1 Healthy 
+ Container fraud-stream-p4-grafana-1 Healthy 
+ Container fraud-stream-p4-kafka-1 Healthy 
+== mode=exactly-once count=5000000 rate=50000/s replicas=3
+time="2026-12-18T09:51:03-03:00" level=warning msg="volume \"fs-gobuild\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+time="2026-12-18T09:51:03-03:00" level=warning msg="volume \"fs-gomod\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container fraud-stream-p4-kafka-1 Running 
+ Container fraud-stream-p4-engine-1 Creating 
+ Container fraud-stream-p4-engine-3 Creating 
+ Container fraud-stream-p4-engine-2 Creating 
+ Container fraud-stream-p4-engine-2 Created 
+ Container fraud-stream-p4-engine-3 Created 
+ Container fraud-stream-p4-engine-1 Created 
+ Container fraud-stream-p4-kafka-1 Waiting 
+ Container fraud-stream-p4-kafka-1 Healthy 
+ Container fraud-stream-p4-engine-1 Starting 
+ Container fraud-stream-p4-engine-1 Started 
+ Container fraud-stream-p4-engine-2 Starting 
+ Container fraud-stream-p4-engine-2 Started 
+ Container fraud-stream-p4-engine-3 Starting 
+ Container fraud-stream-p4-engine-3 Started 
+time="2026-12-18T09:51:29-03:00" level=warning msg="volume \"fs-gomod\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+time="2026-12-18T09:51:29-03:00" level=warning msg="volume \"fs-gobuild\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container fraud-stream-p4-kafka-1 Running 
+ Container fraud-stream-p4-kafka-1 Waiting 
+ Container fraud-stream-p4-kafka-1 Healthy 
+ Container generator-1 Creating 
+ Container generator-1 Created 
+15s: docker kill bf32e4a94714
+45s: docker kill 5d814487cb5b
+generator sent 5000000 transactions
+waiting for lag 0
+lag 4067128
+lag 2974939
+lag 904770
+lag 0
+aborted transactions in the logs: 9
+decisions=5000000 distinct=5000000 duplicates=0 unreadable=0
+sent=5000000 missing=0
+== exactly-once: OK

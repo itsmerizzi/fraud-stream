@@ -50,11 +50,11 @@ func (r Rules) Apply(c *Card, e Event) (fired []string) {
 
 	// An event older than the newest one is judged by the velocity rule only; its
 	// country says nothing about where the card is now.
-	if _, known := coords[e.Country]; known && !e.Time.Before(c.Last) {
-		if c.Country != "" && c.Country != e.Country && r.Travel.impossible(c.Country, e.Country, e.Time.Sub(c.Last)) {
+	if _, known := coords[e.Country]; known && e.Time.UnixNano() >= c.Last {
+		if c.Country != "" && c.Country != e.Country && r.Travel.impossible(c.Country, e.Country, time.Duration(e.Time.UnixNano()-c.Last)) {
 			fired = append(fired, RuleTravel)
 		}
-		c.Country, c.Last = e.Country, e.Time
+		c.Country, c.Last = e.Country, e.Time.UnixNano()
 	}
 
 	if r.Velocity.Observe(c, e.Time) {

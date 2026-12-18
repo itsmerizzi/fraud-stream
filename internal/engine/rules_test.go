@@ -2,6 +2,7 @@ package engine
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -96,7 +97,7 @@ func TestTravelEdges(t *testing.T) {
 	if got := fire(c, 100, "JP", 900); got != nil {
 		t.Fatalf("late event fired %v", got)
 	}
-	if c.Country != "BR" || !c.Last.Equal(at(1000)) {
+	if c.Country != "BR" || c.Last != at(1000).UnixNano() {
 		t.Fatalf("late event must not move the card: %s %v", c.Country, c.Last)
 	}
 	// an unknown country is ignored by the rule and does not erase the last known one
@@ -121,22 +122,17 @@ func TestAllRulesListed(t *testing.T) {
 func TestCardCodecRoundTrip(t *testing.T) {
 	cards := []*Card{
 		{},
-		{N: 7, Avg: 12345.678, Country: "BR", Last: at(100), Times: []time.Time{at(50), at(60), at(60), at(100)}},
-		{N: 1, Avg: 1, Country: "JP", Last: at(5)}, // events evicted, last kept
-		{Times: []time.Time{at(1)}},                // no Last
+		{N: 7, Avg: 12345.678, Country: "BR", Last: at(100).UnixNano(), Times: []int64{at(50).UnixNano(), at(60).UnixNano(), at(60).UnixNano(), at(100).UnixNano()}},
+		{N: 1, Avg: 1, Country: "JP", Last: at(5).UnixNano()}, // events evicted, last kept
+		{Times: []int64{at(1).UnixNano()}},                    // no Last
 	}
 	for _, want := range cards {
 		got, err := DecodeCard(want.Encode(nil))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.N != want.N || got.Avg != want.Avg || got.Country != want.Country || !got.Last.Equal(want.Last) || len(got.Times) != len(want.Times) {
+		if got.N != want.N || got.Avg != want.Avg || got.Country != want.Country || got.Last != want.Last || !slices.Equal(got.Times, want.Times) {
 			t.Fatalf("round trip: got %+v want %+v", got, want)
-		}
-		for i := range want.Times {
-			if !got.Times[i].Equal(want.Times[i]) {
-				t.Fatalf("time %d: got %v want %v", i, got.Times[i], want.Times[i])
-			}
 		}
 	}
 	good := cards[1].Encode(nil)

@@ -18,7 +18,7 @@ Prometheus + Grafana: throughput, lag per partition, p99 (kafka-exporter for lag
 ```
 
 - **Generator**: producer with an adjustable rate and injected fraud patterns, writing to topic `transactions` keyed by card ID.
-- **Rules engine**: consumer group with per-card state (velocity, amount vs average, impossible travel); writes to topic `decisions` with exactly-once.
+- **Rules engine**: consumer group with per-card state, restored from a changelog topic (velocity, amount vs average, impossible travel); writes to topic `decisions` with exactly-once.
 - **Investigation queue**: suspicious cases are processed asynchronously by slow workers.
 - **Stress tests**: find the maximum, scale partitions and consumers, kill a consumer mid-run and prove nothing is lost or decided twice.
 
@@ -38,6 +38,7 @@ make lag      # consumer group lag per partition
 make stress REPLICAS=1   # step the rate and find where lag stops being flat
 make profile  # 30 s CPU profile of an engine replica, while a load runs
 make detection   # decisions vs generator labels
+make statecheck  # decisions vs a clean replay of the rules
 make verify ARGS="-sent=5000000"   # duplicates and missing decisions (read_committed)
 make killtest MODE=exactly-once    # SIGKILL replicas during a load, then verify (wipes the broker)
 make down
@@ -71,7 +72,15 @@ Decision JSON: `transaction_id`, `card_id`, `decision` (`approved` or `suspiciou
 
 **Velocity rule**: a card is suspicious when the new event is the Nth or later in `(t - window, t]` of event time (defaults 5 in 60 s). Out-of-order events are kept in order; a late event is judged only by the events before it in event time. Old events are evicted, and idle cards are swept every 10 s.
 
-**Partition ownership is state ownership.** State is a map per partition. When a rebalance moves a partition, the old owner drops its cards and the new owner starts empty, so a card can miss a detection right after a rebalance. The engine logs `gained partitions` / `lost partitions, dropped state of N cards` on every rebalance; try `make engine REPLICAS=1`, run the generator, then `make engine REPLICAS=3`. Changelog restore comes in phase 5.
+**Amount spike rule**: suspicious when the amount is above `-spike-factor` (10) times the card's running average, once the card has `-spike-min-history` (5) transactions. A flagged amount is not added to the average.
+
+**Impossible travel rule**: suspicious when the previous transaction of the card was in another country and the distance between the two country centres divided by the time between them is above `-travel-max-speed` (900 km/h). Late events (older than the card's newest) are ignored by this rule. A decision lists every rule that fired in `rules`.
+
+**State and changelog.** State is a map per partition, and the partition that owns a card owns its state. Per card: events inside the velocity window, running average amount and count, last country and time. In exactly-once mode every batch also writes the cards it changed (one record per card, final state, compact binary value) to the compacted topic `engine-state-changelog`, in the same Kafka transaction as the decisions and the offsets. The changelog has the same partition count as `transactions` and each record goes to the partition it was consumed from, so changelog partition N holds exactly the cards of transactions partition N. When a partition is assigned, the engine reads its changelog partition from the start to its end (`read_committed`) before any record of that partition is processed, and logs `restore: partition N: X cards from Y records in T`. The old owner still drops its copy on revoke; the new owner gets it back from the changelog. Restore time grows with the changelog partition size (it keeps several versions of a card until compaction runs).
+
+**Aborts do not count twice.** The store remembers each card as it was before the open batch touched it. When the transaction commits the copies are dropped; when it aborts the cards are put back, so the batch that is read again is applied once. (`TestAbortReplayEqualsSingleRun`.) At-least-once mode keeps phase 2 behaviour: state in memory only, no changelog, no restore.
+
+`make statecheck` replays the whole `transactions` topic through the rules with fresh state and compares with the published decisions: extra flags are false alarms, missed flags are lost detections. `make killtest` runs it too.
 
 Two modes (`-mode`, `ENGINE_MODE`): `exactly-once` (default) runs every poll as a Kafka transaction (`GroupTransactSession`, transactional ID `fraud-engine-<instance>`): the decisions and the consumed offsets commit together, and a rebalance or produce error aborts and re-reads the batch. `at-least-once` commits the offsets after the decisions are acknowledged, so a crash can produce duplicates. Start replicas in a mode with `ENGINE_MODE=at-least-once make engine REPLICAS=3`. `cmd/detection` and `cmd/verify` read `decisions` with `read_committed`.
 
@@ -81,12 +90,15 @@ Two modes (`-mode`, `ENGINE_MODE`): `exactly-once` (default) runs every poll as 
 | `-topic`, `-decisions-topic` | `transactions`, `decisions` | input and output |
 | `-group` | `fraud-engine` | consumer group |
 | `-instance` | hostname | name in every decision |
-| `-velocity-threshold`, `-velocity-window` | 5, 60s | the rule |
+| `-velocity-threshold`, `-velocity-window` | 5, 60s | velocity rule |
+| `-spike-factor`, `-spike-min-history` | 10, 5 | amount spike rule |
+| `-travel-max-speed` | 900 | impossible travel rule, km/h |
+| `-changelog-topic` | `engine-state-changelog` | compacted state topic (exactly-once) |
 | `-partitions` | 12 | only if the engine has to create `transactions` |
 | `-mode` | `exactly-once` | `exactly-once` or `at-least-once` |
 | `-transactional-id` | `fraud-engine-<instance>` | stable per replica (exactly-once) |
 
-`make detection` reads `decisions` and prints, per injected pattern and for legit events, how many were flagged `suspicious`. Use it on a fresh topic (`make down && make up`). Only the velocity rule exists, so only `velocity_burst` is meant to be caught.
+`make detection` reads `decisions` and prints, per injected pattern, transactions flagged and missed, injected instances caught (one card and pattern) and the rules that fired, and the false positive rate on legit transactions. Use it on a fresh topic (`make down && make up`). Note that only the later transactions of a pattern can be flagged (the 5th onwards of a burst, the second of a travel pair), so the per-transaction rate has a ceiling below 100%. Results: [docs/results/phase-5.md](docs/results/phase-5.md).
 
 ### Kill test
 
@@ -107,7 +119,7 @@ The detailed plan (in Portuguese) is in [docs/plano.md](docs/plano.md).
 - [x] 2. Rules engine v1
 - [x] 3. Metrics and the first stress run
 - [x] 4. Exactly-once and the kill-a-consumer test
-- [ ] 5. State with changelog topic, amount and impossible-travel rules
+- [x] 5. State with changelog topic, amount and impossible-travel rules
 - [ ] 6. Investigation queue
 - [ ] 7. Batch writes to Postgres
 - [ ] 8. 3 brokers, replication, broker failure, final report

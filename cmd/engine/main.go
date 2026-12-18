@@ -7,7 +7,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -270,10 +269,8 @@ func main() {
 		if eos {
 			// Every card this batch changed goes to the changelog once, with its final state, in the
 			// same transaction as the decisions and the offsets.
-			var buf []byte
 			store.Dirty(func(part int32, id string, c *engine.Card) {
-				buf = c.Encode(buf[:0])
-				sess.Produce(context.Background(), &kgo.Record{Topic: *changelog, Partition: part, Key: []byte(id), Value: bytes.Clone(buf)},
+				sess.Produce(context.Background(), &kgo.Record{Topic: *changelog, Partition: part, Key: []byte(id), Value: c.Encode(make([]byte, 0, 64))},
 					func(_ *kgo.Record, err error) {
 						if err != nil {
 							produceFailed.Store(true)

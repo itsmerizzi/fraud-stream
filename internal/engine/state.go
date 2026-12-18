@@ -23,11 +23,11 @@ type Velocity struct {
 
 // Card is everything the rules remember about one card.
 type Card struct {
-	Times   []time.Time // events inside the velocity window, sorted ascending
-	N       int64       // transactions counted in Avg
-	Avg     float64     // running mean amount in cents
-	Country string      // country of the newest transaction
-	Last    time.Time   // time of the newest transaction (may be older than Times after eviction)
+	Times   []int64 // Unix ns of the events inside the velocity window, sorted ascending; no pointers, so the GC skips them
+	N       int64   // transactions counted in Avg
+	Avg     float64 // running mean amount in cents
+	Country string  // country of the newest transaction
+	Last    int64   // Unix ns of the newest transaction (may be older than Times after eviction), 0 = none
 }
 
 func (c *Card) clone() *Card {
@@ -40,21 +40,22 @@ func (c *Card) clone() *Card {
 // Window before the newest event of a card are evicted from Card.Times.
 type Partition struct {
 	cards  map[string]*Card
-	newest time.Time // newest event time seen in the partition, used by Sweep
+	newest int64 // newest event time (Unix ns) seen in the partition, used by Sweep
 }
 
 // Observe records a transaction in the card and reports whether the velocity rule fires.
 func (v Velocity) Observe(c *Card, t time.Time) bool {
-	ts := slices.Insert(c.Times, firstAfter(c.Times, t), t) // out-of-order events keep the slice sorted
+	n, w := t.UnixNano(), int64(v.Window)
+	ts := slices.Insert(c.Times, firstAfter(c.Times, n), n) // out-of-order events keep the slice sorted
 	// Evict relative to the card's newest event, so a late event cannot resurrect old ones.
-	ts = ts[firstAfter(ts, ts[len(ts)-1].Add(-v.Window)):]
+	ts = ts[firstAfter(ts, ts[len(ts)-1]-w):]
 	c.Times = ts
-	return firstAfter(ts, t)-firstAfter(ts, t.Add(-v.Window)) >= v.Threshold
+	return firstAfter(ts, n)-firstAfter(ts, n-w) >= v.Threshold
 }
 
 // firstAfter is the index of the first time after t in the sorted slice.
-func firstAfter(ts []time.Time, t time.Time) int {
-	return sort.Search(len(ts), func(i int) bool { return ts[i].After(t) })
+func firstAfter(ts []int64, t int64) int {
+	return sort.Search(len(ts), func(i int) bool { return ts[i] > t })
 }
 
 // Sweep frees the velocity events of the cards that have none inside the window
@@ -63,7 +64,7 @@ func firstAfter(ts []time.Time, t time.Time) int {
 // shortcut: cards are never forgotten, so memory grows with the cards ever seen; add a TTL when that matters.
 func (v Velocity) Sweep(p *Partition) {
 	for _, c := range p.cards {
-		if n := len(c.Times); n > 0 && !c.Times[n-1].After(p.newest.Add(-v.Window)) {
+		if n := len(c.Times); n > 0 && c.Times[n-1] <= p.newest-int64(v.Window) {
 			c.Times = nil
 		}
 	}
@@ -115,8 +116,8 @@ func (s *Store) get(part int32) *Partition {
 // t, and remembers what it was before the open batch. Call with the lock held.
 func (s *Store) Touch(part int32, id string, t time.Time) *Card {
 	p := s.get(part)
-	if t.After(p.newest) {
-		p.newest = t
+	if n := t.UnixNano(); n > p.newest {
+		p.newest = n
 	}
 	c := p.cards[id]
 	k := undoKey{part, id}
@@ -184,7 +185,7 @@ func (s *Store) Restore(part int32, id string, c *Card) {
 	defer s.mu.Unlock()
 	p := s.get(part)
 	p.cards[id] = c
-	if c.Last.After(p.newest) {
+	if c.Last > p.newest {
 		p.newest = c.Last
 	}
 }

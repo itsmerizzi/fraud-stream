@@ -76,6 +76,34 @@
       "targets": [
         { "refId": "A", "legendFormat": "{{result}}", "expr": "sum by (result) (rate(engine_transactions_total[15s]))" }
       ]
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "State restore: cards restored (total) and restore duration per partition (s)",
+      "gridPos": { "x": 12, "y": 24, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "cards restored (total)", "expr": "sum(engine_cards_restored_total)" },
+        { "refId": "B", "legendFormat": "restore seconds, partition {{partition}}", "expr": "max by (partition) (engine_restore_duration_seconds)" }
+      ]
+    },
+    {
+      "id": 9, "type": "timeseries", "title": "Changelog records produced per second",
+      "gridPos": { "x": 0, "y": 32, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "changelog records", "expr": "sum(rate(engine_changelog_records_total[15s]))" }
+      ]
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "Rule hits by rule (per second)",
+      "gridPos": { "x": 12, "y": 32, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{rule}}", "expr": "sum by (rule) (rate(engine_rule_hits_total[15s]))" }
+      ]
     }
   ]
 }

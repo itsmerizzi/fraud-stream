@@ -120,7 +120,7 @@ func TestRevokeDropsPartitionState(t *testing.T) {
 	if s.Cards() != 1 {
 		t.Fatal("a regained partition starts empty")
 	}
-	s.Restore(0, "a", &Card{N: 3, Last: at(5)})
+	s.Restore(0, "a", &Card{N: 3, Last: at(5).UnixNano()})
 	if s.Cards() != 2 || s.Card(0, "a").N != 3 {
 		t.Fatal("restore must bring the card back")
 	}

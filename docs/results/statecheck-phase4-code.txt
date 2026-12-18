@@ -1,0 +1,6 @@
+docker run --rm --network host -v /home/acer/projects/personal-projects/fraud-stream:/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build golang:1.25-alpine go run ./cmd/statecheck 
+replayed 5000000 transactions
+decisions=5000000 (no matching transaction: 0), differing from the replay=304594
+velocity           extra flags (false alarms)=78470  missed flags=221984
+amount_spike       extra flags (false alarms)=0  missed flags=371
+impossible_travel  extra flags (false alarms)=0  missed flags=4079
