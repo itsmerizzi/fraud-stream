@@ -2,8 +2,9 @@
 //
 // State is kept per partition: the partition that a card hashes to is the only
 // one that ever carries its events, so whoever owns the partition owns the
-// card's state. When the partition moves to another replica the state does not
-// follow (a later phase restores it from a changelog topic).
+// card's state. The cmd/engine binary mirrors every change of that state into a
+// compacted changelog topic (same transaction as the decisions) and reads it
+// back when it is assigned a partition.
 package engine
 
 import (
@@ -20,38 +21,51 @@ type Velocity struct {
 	Window    time.Duration
 }
 
-// Partition is the state of the cards of one partition: their recent event
-// times, sorted ascending. Events older than Window before the newest event
-// of a card are evicted.
-type Partition struct {
-	cards  map[string][]time.Time
-	newest time.Time // newest event time seen in the partition, used by Sweep
+// Card is everything the rules remember about one card.
+type Card struct {
+	Times   []int64 // Unix ns of the events inside the velocity window, sorted ascending; no pointers, so the GC skips them
+	N       int64   // transactions counted in Avg
+	Avg     float64 // running mean amount in cents
+	Country string  // country of the newest transaction
+	Last    int64   // Unix ns of the newest transaction (may be older than Times after eviction), 0 = none
 }
 
-// Observe records a transaction and reports whether the velocity rule fires.
-func (v Velocity) Observe(p *Partition, card string, t time.Time) bool {
-	ts := p.cards[card]
-	ts = slices.Insert(ts, firstAfter(ts, t), t) // out-of-order events keep the slice sorted
-	if t.After(p.newest) {
-		p.newest = t
-	}
+func (c *Card) clone() *Card {
+	d := *c
+	d.Times = slices.Clone(c.Times)
+	return &d
+}
+
+// Partition is the state of the cards of one partition. Events older than
+// Window before the newest event of a card are evicted from Card.Times.
+type Partition struct {
+	cards  map[string]*Card
+	newest int64 // newest event time (Unix ns) seen in the partition, used by Sweep
+}
+
+// Observe records a transaction in the card and reports whether the velocity rule fires.
+func (v Velocity) Observe(c *Card, t time.Time) bool {
+	n, w := t.UnixNano(), int64(v.Window)
+	ts := slices.Insert(c.Times, firstAfter(c.Times, n), n) // out-of-order events keep the slice sorted
 	// Evict relative to the card's newest event, so a late event cannot resurrect old ones.
-	ts = ts[firstAfter(ts, ts[len(ts)-1].Add(-v.Window)):]
-	p.cards[card] = ts
-	return firstAfter(ts, t)-firstAfter(ts, t.Add(-v.Window)) >= v.Threshold
+	ts = ts[firstAfter(ts, ts[len(ts)-1]-w):]
+	c.Times = ts
+	return firstAfter(ts, n)-firstAfter(ts, n-w) >= v.Threshold
 }
 
 // firstAfter is the index of the first time after t in the sorted slice.
-func firstAfter(ts []time.Time, t time.Time) int {
-	return sort.Search(len(ts), func(i int) bool { return ts[i].After(t) })
+func firstAfter(ts []int64, t int64) int {
+	return sort.Search(len(ts), func(i int) bool { return ts[i] > t })
 }
 
-// Sweep drops the cards that have no event inside the window of the partition's
-// newest event; without it, cards that never come back would stay forever.
+// Sweep frees the velocity events of the cards that have none inside the window
+// of the partition's newest event. The cards themselves stay: their average amount
+// and last country are history that the other rules need.
+// shortcut: cards are never forgotten, so memory grows with the cards ever seen; add a TTL when that matters.
 func (v Velocity) Sweep(p *Partition) {
-	for card, ts := range p.cards {
-		if !ts[len(ts)-1].After(p.newest.Add(-v.Window)) {
-			delete(p.cards, card)
+	for _, c := range p.cards {
+		if n := len(c.Times); n > 0 && c.Times[n-1] <= p.newest-int64(v.Window) {
+			c.Times = nil
 		}
 	}
 }
@@ -59,26 +73,101 @@ func (v Velocity) Sweep(p *Partition) {
 // Cards is the number of cards with state in the partition.
 func (p *Partition) Cards() int { return len(p.cards) }
 
+type undoKey struct {
+	part int32
+	card string
+}
+
 // Store maps the partitions this replica owns to their state.
+//
+// Changes made while a batch is processed are provisional until the batch's
+// Kafka transaction ends. Touch saves a copy of every card the first time the
+// batch changes it; Abort puts the copies back, so the batch can be read and
+// applied again without counting its events twice. Commit forgets the copies.
+// This is simpler than staging changes (events of one card inside a batch must
+// see each other) and than restoring the partition from the changelog (slow,
+// and only needed when state is lost, not when a batch is aborted). The cards
+// touched in the batch are also exactly the ones to write to the changelog.
 type Store struct {
 	mu    sync.Mutex
 	parts map[int32]*Partition
+	undo  map[undoKey]*Card // card before the open batch changed it; nil if it did not exist
 }
 
-func NewStore() *Store { return &Store{parts: map[int32]*Partition{}} }
+func NewStore() *Store {
+	return &Store{parts: map[int32]*Partition{}, undo: map[undoKey]*Card{}}
+}
 
 // Lock guards the store and the states it hands out; hold it while processing.
 func (s *Store) Lock()   { s.mu.Lock() }
 func (s *Store) Unlock() { s.mu.Unlock() }
 
-// Get returns the state of a partition, creating it when missing. Call with the lock held.
-func (s *Store) Get(part int32) *Partition {
+// get returns the state of a partition, creating it when missing. Call with the lock held.
+func (s *Store) get(part int32) *Partition {
 	p := s.parts[part]
 	if p == nil {
-		p = &Partition{cards: map[string][]time.Time{}}
+		p = &Partition{cards: map[string]*Card{}}
 		s.parts[part] = p
 	}
 	return p
+}
+
+// Touch returns the state of a card (created when missing) for the event at time
+// t, and remembers what it was before the open batch. Call with the lock held.
+func (s *Store) Touch(part int32, id string, t time.Time) *Card {
+	p := s.get(part)
+	if n := t.UnixNano(); n > p.newest {
+		p.newest = n
+	}
+	c := p.cards[id]
+	k := undoKey{part, id}
+	if _, seen := s.undo[k]; !seen {
+		if c != nil {
+			s.undo[k] = c.clone()
+		} else {
+			s.undo[k] = nil
+		}
+	}
+	if c == nil {
+		c = &Card{}
+		p.cards[id] = c
+	}
+	return c
+}
+
+// Dirty calls fn for every card the open batch changed, with its current state.
+// Call with the lock held.
+func (s *Store) Dirty(fn func(part int32, id string, c *Card)) {
+	for k := range s.undo {
+		if p := s.parts[k.part]; p != nil {
+			fn(k.part, k.card, p.cards[k.card])
+		}
+	}
+}
+
+// Commit makes the open batch's changes final.
+func (s *Store) Commit() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.undo)
+}
+
+// Abort reverts every card the open batch changed.
+func (s *Store) Abort() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, prior := range s.undo {
+		p := s.parts[k.part]
+		if p == nil { // partition revoked meanwhile
+			continue
+		}
+		if prior == nil {
+			delete(p.cards, k.card)
+		} else {
+			p.cards[k.card] = prior
+		}
+	}
+	clear(s.undo)
 }
 
 // Assign creates empty state for newly owned partitions.
@@ -86,7 +175,18 @@ func (s *Store) Assign(parts []int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, part := range parts {
-		s.Get(part)
+		s.get(part)
+	}
+}
+
+// Restore sets the state of one card of an owned partition, from the changelog.
+func (s *Store) Restore(part int32, id string, c *Card) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.get(part)
+	p.cards[id] = c
+	if c.Last > p.newest {
+		p.newest = c.Last
 	}
 }
 
@@ -104,7 +204,7 @@ func (s *Store) Revoke(parts []int32) (dropped int) {
 	return dropped
 }
 
-// Sweep evicts idle cards in every partition.
+// Sweep frees idle velocity events in every partition.
 func (s *Store) Sweep(v Velocity) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,4 +221,24 @@ func (s *Store) Cards() (n int) {
 		n += p.Cards()
 	}
 	return n
+}
+
+// PartitionCards is the number of cards with state in one partition.
+func (s *Store) PartitionCards(part int32) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.parts[part]; p != nil {
+		return p.Cards()
+	}
+	return 0
+}
+
+// Card returns a copy of a card's state, for tests and tools.
+func (s *Store) Card(part int32, id string) *Card {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.parts[part]; p != nil && p.cards[id] != nil {
+		return p.cards[id].clone()
+	}
+	return nil
 }

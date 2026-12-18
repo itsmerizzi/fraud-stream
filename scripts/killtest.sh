@@ -53,6 +53,8 @@ while [ $i -lt 60 ]; do
 done
 
 docker compose --profile engine logs engine 2>&1 | grep -ci 'transaction aborted' | sed 's/^/aborted transactions in the logs: /' || true
-docker run --rm --network host -v "$PWD":/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build golang:1.25-alpine \
-  go run ./cmd/verify -sent="$SENT" || { echo "== $MODE: FAILED (duplicates or missing decisions)"; exit 1; }
+GO="docker run --rm --network host -v $PWD:/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build golang:1.25-alpine go run"
+# Informational: decisions against a clean replay of the rules (false alarms and missed flags).
+$GO ./cmd/statecheck || true
+$GO ./cmd/verify -sent="$SENT" || { echo "== $MODE: FAILED (duplicates or missing decisions)"; exit 1; }
 echo "== $MODE: OK"

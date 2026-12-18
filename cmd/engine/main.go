@@ -1,5 +1,6 @@
-// Command engine consumes transactions, applies the velocity rule on per-card
-// state kept in memory and publishes a decision for every transaction.
+// Command engine consumes transactions, applies the velocity, amount spike and
+// impossible travel rules on per-card state kept in memory (mirrored to a
+// changelog topic in exactly-once mode) and publishes a decision for every transaction.
 //
 // Every flag can also be set with an environment variable ENGINE_<NAME>, for
 // example -velocity-window is ENGINE_VELOCITY_WINDOW. The flag wins.
@@ -34,9 +35,11 @@ const (
 )
 
 type transaction struct {
-	ID        string    `json:"transaction_id"`
-	CardID    string    `json:"card_id"`
-	Timestamp time.Time `json:"timestamp"`
+	ID          string    `json:"transaction_id"`
+	CardID      string    `json:"card_id"`
+	AmountCents int64     `json:"amount_cents"`
+	Country     string    `json:"country"`
+	Timestamp   time.Time `json:"timestamp"`
 }
 
 type decision struct {
@@ -62,6 +65,10 @@ func main() {
 		metrics    = flag.String("metrics-addr", ":2112", "address of the /metrics and /debug/pprof HTTP server")
 		mode       = flag.String("mode", modeEOS, "at-least-once (commit offsets after the acks) or exactly-once (Kafka transactions)")
 		txnID      = flag.String("transactional-id", "", "transactional ID of exactly-once mode, stable per replica (default fraud-engine-<instance>)")
+		changelog  = flag.String("changelog-topic", "engine-state-changelog", "compacted topic with the per-card state (exactly-once mode)")
+		spikeX     = flag.Float64("spike-factor", 10, "amount spike: amount above this many times the card's average")
+		spikeMin   = flag.Int64("spike-min-history", 5, "amount spike: transactions a card needs before it can be flagged")
+		maxKmh     = flag.Float64("travel-max-speed", 900, "impossible travel: km/h above which two countries are too far apart in time")
 	)
 	flag.VisitAll(func(f *flag.Flag) {
 		name := "ENGINE_" + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
@@ -80,8 +87,16 @@ func main() {
 		*txnID = "fraud-engine-" + *instance
 	}
 	resApproved, resSuspicious := mDecisions.WithLabelValues("approved"), mDecisions.WithLabelValues("suspicious")
-	rule := engine.Velocity{Threshold: *threshold, Window: *window}
+	rules := engine.Rules{
+		Velocity: engine.Velocity{Threshold: *threshold, Window: *window},
+		Spike:    engine.Spike{Factor: *spikeX, MinHistory: *spikeMin},
+		Travel:   engine.Travel{MaxKmh: *maxKmh},
+	}
 	store := engine.NewStore()
+	hitCounters := map[string]prometheus.Counter{}
+	for _, name := range []string{engine.RuleVelocity, engine.RuleSpike, engine.RuleTravel} {
+		hitCounters[name] = mRuleHits.WithLabelValues(name)
+	}
 	serveMetrics(*metrics)
 	promauto.NewGaugeFunc(prometheus.GaugeOpts{Name: "engine_cards_in_state", Help: "Cards with state in this replica."},
 		func() float64 { return float64(store.Cards()) })
@@ -95,11 +110,23 @@ func main() {
 		kgo.ProducerLinger(5 * time.Millisecond),
 		kgo.ProducerBatchCompression(kgo.Lz4Compression()),
 		kgo.RequiredAcks(kgo.AllISRAcks()),
-		kgo.OnPartitionsAssigned(func(_ context.Context, _ *kgo.Client, m map[string][]int32) {
+		// Changelog partition N holds exactly the cards of transactions partition N, so every
+		// record is produced to the partition it was consumed from (not left to the hash).
+		kgo.RecordPartitioner(kgo.ManualPartitioner()),
+		// Fetching of the new partitions starts only when this callback returns, so restoring
+		// here means no record is processed before its card's state is back.
+		kgo.OnPartitionsAssigned(func(ctx context.Context, c *kgo.Client, m map[string][]int32) {
 			store.Assign(m[*in])
 			if len(m[*in]) > 0 { // cooperative rebalances call back with empty sets too
 				mRebalances.WithLabelValues("gained").Inc()
 				log.Printf("rebalance: gained partitions %v", m[*in])
+				if eos {
+					start := time.Now()
+					if err := restore(ctx, c, *broker, *changelog, m[*in], store); err != nil {
+						log.Fatalf("restore state of partitions %v: %v", m[*in], err)
+					}
+					log.Printf("restore: partitions %v done in %v, %d cards in state", m[*in], time.Since(start).Round(time.Millisecond), store.Cards())
+				}
 			}
 		}),
 		kgo.OnPartitionsRevoked(func(_ context.Context, _ *kgo.Client, m map[string][]int32) {
@@ -139,10 +166,15 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := ensureTopics(ctx, cl, *in, *out, int32(*partitions)); err != nil {
+	changelogTopic := ""
+	if eos { // at-least-once keeps its state in memory only, as in phase 2: no changelog, no restore
+		changelogTopic = *changelog
+	}
+	if err := ensureTopics(ctx, cl, *in, *out, changelogTopic, int32(*partitions)); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("engine %s: mode=%s group=%s %s -> %s, velocity %d in %v", *instance, *mode, *group, *in, *out, *threshold, *window)
+	log.Printf("engine %s: mode=%s group=%s %s -> %s, changelog %q, velocity %d in %v, spike %.0fx after %d, travel %.0f km/h",
+		*instance, *mode, *group, *in, *out, changelogTopic, *threshold, *window, *spikeX, *spikeMin, *maxKmh)
 
 	var processed, suspicious, bad atomic.Int64
 	go func() {
@@ -178,6 +210,7 @@ func main() {
 		var produceFailed atomic.Bool
 		var createdAt []time.Time // exactly-once: latency is measured when the transaction commits
 		var nApproved, nSuspicious float64
+		hits := map[string]float64{} // counted when the batch commits, like the decisions
 		mBatch.Observe(float64(fetches.NumRecords()))
 		mConsumed.Add(float64(fetches.NumRecords()))
 		store.Lock()
@@ -190,12 +223,16 @@ func main() {
 			}
 			d := decision{TransactionID: tx.ID, CardID: tx.CardID, Decision: "approved", Rules: []string{},
 				Instance: *instance, ProcessedAt: time.Now().UTC()}
-			if rule.Observe(store.Get(r.Partition), tx.CardID, tx.Timestamp) {
-				d.Decision, d.Rules = "suspicious", []string{"velocity"}
+			card := store.Touch(r.Partition, tx.CardID, tx.Timestamp)
+			if fired := rules.Apply(card, engine.Event{AmountCents: tx.AmountCents, Country: tx.Country, Time: tx.Timestamp}); fired != nil {
+				d.Decision, d.Rules = "suspicious", fired
+				for _, name := range fired {
+					hits[name]++
+				}
 				suspicious.Add(1)
 			}
 			value, _ := json.Marshal(d) // plain strings and times cannot fail
-			rec := &kgo.Record{Topic: *out, Key: []byte(tx.CardID), Value: value}
+			rec := &kgo.Record{Topic: *out, Key: []byte(tx.CardID), Value: value, Partition: r.Partition}
 			for _, h := range r.Headers { // pass-through label for evaluation; the rules never read it
 				if h.Key == patternHeader {
 					rec.Headers = append(rec.Headers, h)
@@ -228,9 +265,23 @@ func main() {
 			}
 			processed.Add(1)
 		})
+		nChangelog := 0
+		if eos {
+			// Every card this batch changed goes to the changelog once, with its final state, in the
+			// same transaction as the decisions and the offsets.
+			store.Dirty(func(part int32, id string, c *engine.Card) {
+				sess.Produce(context.Background(), &kgo.Record{Topic: *changelog, Partition: part, Key: []byte(id), Value: c.Encode(make([]byte, 0, 64))},
+					func(_ *kgo.Record, err error) {
+						if err != nil {
+							produceFailed.Store(true)
+						}
+					})
+				nChangelog++
+			})
+		}
 		store.Unlock()
 		if time.Since(lastSweep) > 10*time.Second {
-			store.Sweep(rule)
+			store.Sweep(rules.Velocity)
 			lastSweep = time.Now()
 		}
 
@@ -247,18 +298,28 @@ func main() {
 				log.Fatalf("end transaction: %v", err)
 			}
 			if committed {
+				store.Commit()
 				mTxns.WithLabelValues("committed").Inc()
+				mChangelog.Add(float64(nChangelog))
 				resApproved.Add(nApproved)
 				resSuspicious.Add(nSuspicious)
+				for name, n := range hits {
+					hitCounters[name].Add(n)
+				}
 				for _, t := range createdAt {
 					mLatency.Observe(time.Since(t).Seconds())
 				}
 			} else {
+				store.Abort() // before AllowRebalance: the batch is read again and must not count twice
 				mTxns.WithLabelValues("aborted").Inc()
 				log.Printf("transaction aborted (rebalance or produce error), the batch of %d records will be read again", len(records))
 			}
 			sess.AllowRebalance()
 			continue
+		}
+		store.Commit() // at-least-once has no transaction to abort
+		for name, n := range hits {
+			hitCounters[name].Add(n)
 		}
 
 		// Commit only once the broker acknowledged every decision. A crash between the
@@ -273,10 +334,10 @@ func main() {
 	}
 }
 
-func ensureTopics(ctx context.Context, cl *kgo.Client, in, out string, partitions int32) error {
+func ensureTopics(ctx context.Context, cl *kgo.Client, in, out, changelog string, partitions int32) error {
 	adm := kadm.NewClient(cl)
-	create := func(topic string, n int32) error {
-		res, err := adm.CreateTopic(ctx, n, -1, nil, topic) // -1: broker default replication
+	create := func(topic string, n int32, configs map[string]*string) error {
+		res, err := adm.CreateTopic(ctx, n, -1, configs, topic) // -1: broker default replication
 		if err == nil {
 			err = res.Err
 		}
@@ -285,7 +346,7 @@ func ensureTopics(ctx context.Context, cl *kgo.Client, in, out string, partition
 		}
 		return nil
 	}
-	if err := create(in, partitions); err != nil {
+	if err := create(in, partitions, nil); err != nil {
 		return err
 	}
 	details, err := adm.ListTopics(ctx, in)
@@ -293,5 +354,13 @@ func ensureTopics(ctx context.Context, cl *kgo.Client, in, out string, partition
 		return err
 	}
 	// Same partition count as the input, so a card keeps its partition number end to end.
-	return create(out, int32(len(details[in].Partitions)))
+	n := int32(len(details[in].Partitions))
+	if err := create(out, n, nil); err != nil {
+		return err
+	}
+	if changelog == "" {
+		return nil
+	}
+	compact := "compact"
+	return create(changelog, n, map[string]*string{"cleanup.policy": &compact})
 }

@@ -1,0 +1,82 @@
+scripts/killtest.sh exactly-once 5000000 50000
+ Container fraud-stream-kafka-1 Creating 
+ Container fraud-stream-prometheus-1 Creating 
+ Container fraud-stream-prometheus-1 Created 
+ Container fraud-stream-grafana-1 Creating 
+ Container fraud-stream-kafka-1 Created 
+ Container fraud-stream-kafka-ui-1 Creating 
+ Container fraud-stream-kafka-exporter-1 Creating 
+ Container fraud-stream-grafana-1 Created 
+ Container fraud-stream-kafka-ui-1 Created 
+ Container fraud-stream-kafka-exporter-1 Created 
+ Container fraud-stream-prometheus-1 Starting 
+ Container fraud-stream-kafka-1 Starting 
+ Container fraud-stream-prometheus-1 Started 
+ Container fraud-stream-grafana-1 Starting 
+ Container fraud-stream-kafka-1 Started 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-grafana-1 Started 
+ Container fraud-stream-kafka-1 Healthy 
+ Container fraud-stream-kafka-ui-1 Starting 
+ Container fraud-stream-kafka-exporter-1 Starting 
+ Container fraud-stream-kafka-ui-1 Started 
+ Container fraud-stream-kafka-exporter-1 Started 
+ Container fraud-stream-kafka-ui-1 Waiting 
+ Container fraud-stream-kafka-exporter-1 Waiting 
+ Container fraud-stream-prometheus-1 Waiting 
+ Container fraud-stream-grafana-1 Waiting 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-prometheus-1 Healthy 
+ Container fraud-stream-grafana-1 Healthy 
+ Container fraud-stream-kafka-1 Healthy 
+ Container fraud-stream-kafka-exporter-1 Healthy 
+ Container fraud-stream-kafka-ui-1 Healthy 
+== mode=exactly-once count=5000000 rate=50000/s replicas=3
+time="2026-12-18T10:25:44-03:00" level=warning msg="volume \"fs-gobuild\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+time="2026-12-18T10:25:44-03:00" level=warning msg="volume \"fs-gomod\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container fraud-stream-kafka-1 Running 
+ Container fraud-stream-engine-3 Creating 
+ Container fraud-stream-engine-1 Creating 
+ Container fraud-stream-engine-2 Creating 
+ Container fraud-stream-engine-3 Created 
+ Container fraud-stream-engine-1 Created 
+ Container fraud-stream-engine-2 Created 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-kafka-1 Healthy 
+ Container fraud-stream-engine-1 Starting 
+ Container fraud-stream-engine-1 Started 
+ Container fraud-stream-engine-2 Starting 
+ Container fraud-stream-engine-2 Started 
+ Container fraud-stream-engine-3 Starting 
+ Container fraud-stream-engine-3 Started 
+time="2026-12-18T10:26:10-03:00" level=warning msg="volume \"fs-gobuild\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+time="2026-12-18T10:26:10-03:00" level=warning msg="volume \"fs-gomod\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container fraud-stream-kafka-1 Running 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-kafka-1 Healthy 
+ Container generator-1 Creating 
+ Container generator-1 Created 
+15s: docker kill e93e44d358b2
+46s: docker kill a07b91ff5ec7
+generator sent 5000000 transactions
+waiting for lag 0
+lag 4063567
+lag 3329180
+lag 1773359
+lag 1324281
+lag 1324281
+lag 1324281
+lag 1324281
+lag 1324281
+lag 1324281
+lag 87998
+lag 0
+aborted transactions in the logs: 3
+replayed 5000000 transactions
+decisions=5000000 (no matching transaction: 0), differing from the replay=5
+velocity           extra flags (false alarms)=0  missed flags=5
+amount_spike       extra flags (false alarms)=0  missed flags=0
+impossible_travel  extra flags (false alarms)=0  missed flags=0
+decisions=5000000 distinct=5000000 duplicates=0 unreadable=0
+sent=5000000 missing=0
+== exactly-once: OK

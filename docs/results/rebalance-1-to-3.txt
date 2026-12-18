@@ -1,0 +1,26 @@
+13:23:49 rebalance: gained partitions [0 1 2 3 4 5 6 7 8 9 10 11]
+13:23:49 restore: partitions [0 1 2 3 4 5 6 7 8 9 10 11] done in 13ms, 0 cards in state
+13:25:04 rebalance: gained partitions [6 9 10]
+13:25:04 rebalance: gained partitions [7 8 11]
+13:25:04 rebalance: lost partitions [4 5], dropped state of 155595 cards
+13:25:04 rebalance: lost partitions [7 8 9 11 6 10], dropped state of 467827 cards
+13:25:04 transaction aborted (rebalance or produce error), the batch of 1042 records will be read again
+13:25:04 transaction aborted (rebalance or produce error), the batch of 723 records will be read again
+13:25:04 transaction aborted (rebalance or produce error), the batch of 764 records will be read again
+13:25:05 rebalance: gained partitions [4]
+13:25:05 rebalance: gained partitions [5]
+13:25:05 restore: partition 10: 77857 cards from 227407 records in 514ms
+13:25:05 restore: partition 11: 78020 cards from 228260 records in 451ms
+13:25:05 restore: partition 4: 77870 cards from 227813 records in 203ms
+13:25:05 restore: partition 5: 77725 cards from 227828 records in 194ms
+13:25:05 restore: partition 6: 77390 cards from 226774 records in 499ms
+13:25:05 restore: partition 7: 77635 cards from 227319 records in 427ms
+13:25:05 restore: partition 8: 78207 cards from 229858 records in 452ms
+13:25:05 restore: partition 9: 78718 cards from 231354 records in 514ms
+13:25:05 restore: partitions [4] done in 203ms, 311835 cards in state
+13:25:05 restore: partitions [5] done in 196ms, 311587 cards in state
+13:25:05 restore: partitions [6 9 10] done in 517ms, 233965 cards in state
+13:25:05 restore: partitions [7 8 11] done in 452ms, 233862 cards in state
+13:25:05 transaction aborted (rebalance or produce error), the batch of 12129 records will be read again
+13:25:05 transaction aborted (rebalance or produce error), the batch of 12409 records will be read again
+13:25:05 transaction aborted (rebalance or produce error), the batch of 14484 records will be read again
