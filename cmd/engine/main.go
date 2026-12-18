@@ -27,7 +27,11 @@ import (
 	"github.com/itsmerizzi/fraud-stream/internal/engine"
 )
 
-const patternHeader = "x-injected-pattern"
+const (
+	patternHeader = "x-injected-pattern"
+	modeALO       = "at-least-once"
+	modeEOS       = "exactly-once"
+)
 
 type transaction struct {
 	ID        string    `json:"transaction_id"`
@@ -56,6 +60,8 @@ func main() {
 		window     = flag.Duration("velocity-window", 60*time.Second, "event-time window of the velocity rule")
 		partitions = flag.Int("partitions", 12, "partitions of the input topic, used only if the engine has to create it")
 		metrics    = flag.String("metrics-addr", ":2112", "address of the /metrics and /debug/pprof HTTP server")
+		mode       = flag.String("mode", modeEOS, "at-least-once (commit offsets after the acks) or exactly-once (Kafka transactions)")
+		txnID      = flag.String("transactional-id", "", "transactional ID of exactly-once mode, stable per replica (default fraud-engine-<instance>)")
 	)
 	flag.VisitAll(func(f *flag.Flag) {
 		name := "ENGINE_" + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
@@ -66,6 +72,13 @@ func main() {
 		}
 	})
 	flag.Parse()
+	if *mode != modeEOS && *mode != modeALO {
+		log.Fatalf("unknown mode %q", *mode)
+	}
+	eos := *mode == modeEOS
+	if *txnID == "" {
+		*txnID = "fraud-engine-" + *instance
+	}
 	resApproved, resSuspicious := mDecisions.WithLabelValues("approved"), mDecisions.WithLabelValues("suspicious")
 	rule := engine.Velocity{Threshold: *threshold, Window: *window}
 	store := engine.NewStore()
@@ -73,13 +86,13 @@ func main() {
 	promauto.NewGaugeFunc(prometheus.GaugeOpts{Name: "engine_cards_in_state", Help: "Cards with state in this replica."},
 		func() float64 { return float64(store.Cards()) })
 
-	cl, err := kgo.NewClient(
+	opts := []kgo.Opt{
 		kgo.SeedBrokers(*broker),
 		kgo.ConsumerGroup(*group),
 		kgo.ConsumeTopics(*in),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(), // a rebalance never runs while a batch is being processed
-		kgo.ProducerLinger(5*time.Millisecond),
+		kgo.ProducerLinger(5 * time.Millisecond),
 		kgo.ProducerBatchCompression(kgo.Lz4Compression()),
 		kgo.RequiredAcks(kgo.AllISRAcks()),
 		kgo.OnPartitionsAssigned(func(_ context.Context, _ *kgo.Client, m map[string][]int32) {
@@ -103,7 +116,22 @@ func main() {
 			mRebalances.WithLabelValues("lost").Inc()
 			log.Printf("rebalance: LOST (session expired) partitions %v, dropped state of %d cards", m[*in], n)
 		}),
+	}
+	var (
+		cl   *kgo.Client
+		sess *kgo.GroupTransactSession // exactly-once only
+		err  error
 	)
+	if eos {
+		// The session aborts the transaction when a rebalance happens before it ends; an abort
+		// rewinds the consumer to the committed offsets, so the batch is read and decided again.
+		sess, err = kgo.NewGroupTransactSession(append(opts, kgo.TransactionalID(*txnID), kgo.RequireStableFetchOffsets())...)
+		if err == nil {
+			cl = sess.Client()
+		}
+	} else {
+		cl, err = kgo.NewClient(opts...)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -114,7 +142,7 @@ func main() {
 	if err := ensureTopics(ctx, cl, *in, *out, int32(*partitions)); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("engine %s: group=%s %s -> %s, velocity %d in %v", *instance, *group, *in, *out, *threshold, *window)
+	log.Printf("engine %s: mode=%s group=%s %s -> %s, velocity %d in %v", *instance, *mode, *group, *in, *out, *threshold, *window)
 
 	var processed, suspicious, bad atomic.Int64
 	go func() {
@@ -136,8 +164,20 @@ func main() {
 			break
 		}
 		fetches.EachError(func(t string, p int32, err error) { log.Printf("fetch %s/%d: %v", t, p, err) })
+		if eos {
+			if fetches.NumRecords() == 0 { // no transaction for an empty poll
+				sess.AllowRebalance()
+				continue
+			}
+			if err := sess.Begin(); err != nil {
+				log.Fatalf("begin transaction: %v", err)
+			}
+		}
 
 		var records []*kgo.Record
+		var produceFailed atomic.Bool
+		var createdAt []time.Time // exactly-once: latency is measured when the transaction commits
+		var nApproved, nSuspicious float64
 		mBatch.Observe(float64(fetches.NumRecords()))
 		mConsumed.Add(float64(fetches.NumRecords()))
 		store.Lock()
@@ -165,13 +205,27 @@ func main() {
 			if d.Decision == "suspicious" {
 				result = resSuspicious
 			}
-			cl.Produce(context.Background(), rec, func(_ *kgo.Record, err error) {
-				if err != nil {
-					log.Fatalf("produce decision: %v", err)
+			if eos {
+				sess.Produce(context.Background(), rec, func(_ *kgo.Record, err error) {
+					if err != nil {
+						produceFailed.Store(true) // the batch is aborted and decided again
+					}
+				})
+				createdAt = append(createdAt, created)
+				if d.Decision == "suspicious" {
+					nSuspicious++
+				} else {
+					nApproved++
 				}
-				result.Inc()
-				mLatency.Observe(time.Since(created).Seconds())
-			})
+			} else {
+				cl.Produce(context.Background(), rec, func(_ *kgo.Record, err error) {
+					if err != nil {
+						log.Fatalf("produce decision: %v", err)
+					}
+					result.Inc()
+					mLatency.Observe(time.Since(created).Seconds())
+				})
+			}
 			processed.Add(1)
 		})
 		store.Unlock()
@@ -180,9 +234,35 @@ func main() {
 			lastSweep = time.Now()
 		}
 
+		if eos {
+			// Decisions and offsets commit together or not at all. The session flushes first and
+			// aborts instead of committing when a rebalance happened. Any error from End is
+			// fatal: the client says the transactional ID can no longer be used.
+			commit := kgo.TryCommit
+			if produceFailed.Load() {
+				commit = kgo.TryAbort
+			}
+			committed, err := sess.End(context.Background(), commit)
+			if err != nil {
+				log.Fatalf("end transaction: %v", err)
+			}
+			if committed {
+				mTxns.WithLabelValues("committed").Inc()
+				resApproved.Add(nApproved)
+				resSuspicious.Add(nSuspicious)
+				for _, t := range createdAt {
+					mLatency.Observe(time.Since(t).Seconds())
+				}
+			} else {
+				mTxns.WithLabelValues("aborted").Inc()
+				log.Printf("transaction aborted (rebalance or produce error), the batch of %d records will be read again", len(records))
+			}
+			sess.AllowRebalance()
+			continue
+		}
+
 		// Commit only once the broker acknowledged every decision. A crash between the
-		// last ack and the commit makes the batch run again: duplicates are possible,
-		// phase 4 (Kafka transactions) removes them.
+		// last ack and the commit makes the batch run again: duplicates are possible.
 		if err := cl.Flush(context.Background()); err != nil {
 			log.Fatalf("flush: %v", err)
 		}
