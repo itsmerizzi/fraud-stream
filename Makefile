@@ -3,7 +3,7 @@ DOCKER_GO := docker run --rm -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -
 GO := $(DOCKER_GO) $(GO_IMAGE)
 LINT_IMAGE := golangci/golangci-lint:v2.15.0
 
-.PHONY: up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
+.PHONY: stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
 
 up:
 	docker compose up -d --wait
@@ -20,7 +20,7 @@ RATE ?= 0
 DURATION ?= 30s
 ARGS ?=
 generate:
-	docker compose --profile generator run --rm generator -rate=$(RATE) -duration=$(DURATION) $(ARGS)
+	docker compose --profile generator run --rm --name generator-1 generator -rate=$(RATE) -duration=$(DURATION) $(ARGS)
 
 # Starts the rules engine replicas in the background. Example: make engine REPLICAS=3
 REPLICAS ?= 1
@@ -40,6 +40,18 @@ lag:
 # Compares the decisions topic with the generator labels (needs a fresh topic).
 detection:
 	docker run --rm --network host -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build $(GO_IMAGE) go run ./cmd/detection
+
+# Steps the generator rate against REPLICAS engine replicas and prints where lag stops being flat.
+# Example: make stress REPLICAS=3 RATES="100000 200000 300000" STEP=90 GENERATORS=6
+RATES ?= 50000 100000 200000 300000 400000
+STEP ?= 90
+GENERATORS ?= 6
+stress:
+	scripts/stress.sh $(REPLICAS) "$(RATES)" $(STEP) $(GENERATORS)
+
+# 30 s CPU profile of one engine replica (run it while a load is on). Example: make profile > profile.txt
+profile:
+	docker compose --profile engine run --rm --no-deps --entrypoint sh engine -c 'wget -qO /tmp/p.gz "http://engine:2112/debug/pprof/profile?seconds=30" && go tool pprof -top -nodecount=25 /tmp/p.gz && go tool pprof -top -cum -nodecount=25 /tmp/p.gz'
 
 test:
 	$(GO) go test ./...

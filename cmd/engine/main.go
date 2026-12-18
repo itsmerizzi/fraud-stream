@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -53,6 +55,7 @@ func main() {
 		threshold  = flag.Int("velocity-threshold", 5, "transactions on one card that make it suspicious")
 		window     = flag.Duration("velocity-window", 60*time.Second, "event-time window of the velocity rule")
 		partitions = flag.Int("partitions", 12, "partitions of the input topic, used only if the engine has to create it")
+		metrics    = flag.String("metrics-addr", ":2112", "address of the /metrics and /debug/pprof HTTP server")
 	)
 	flag.VisitAll(func(f *flag.Flag) {
 		name := "ENGINE_" + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
@@ -63,8 +66,12 @@ func main() {
 		}
 	})
 	flag.Parse()
+	resApproved, resSuspicious := mDecisions.WithLabelValues("approved"), mDecisions.WithLabelValues("suspicious")
 	rule := engine.Velocity{Threshold: *threshold, Window: *window}
 	store := engine.NewStore()
+	serveMetrics(*metrics)
+	promauto.NewGaugeFunc(prometheus.GaugeOpts{Name: "engine_cards_in_state", Help: "Cards with state in this replica."},
+		func() float64 { return float64(store.Cards()) })
 
 	cl, err := kgo.NewClient(
 		kgo.SeedBrokers(*broker),
@@ -78,17 +85,22 @@ func main() {
 		kgo.OnPartitionsAssigned(func(_ context.Context, _ *kgo.Client, m map[string][]int32) {
 			store.Assign(m[*in])
 			if len(m[*in]) > 0 { // cooperative rebalances call back with empty sets too
+				mRebalances.WithLabelValues("gained").Inc()
 				log.Printf("rebalance: gained partitions %v", m[*in])
 			}
 		}),
 		kgo.OnPartitionsRevoked(func(_ context.Context, _ *kgo.Client, m map[string][]int32) {
 			n := store.Revoke(m[*in])
+			mDropped.Add(float64(n))
 			if len(m[*in]) > 0 {
+				mRebalances.WithLabelValues("lost").Inc()
 				log.Printf("rebalance: lost partitions %v, dropped state of %d cards", m[*in], n)
 			}
 		}),
 		kgo.OnPartitionsLost(func(_ context.Context, _ *kgo.Client, m map[string][]int32) {
 			n := store.Revoke(m[*in])
+			mDropped.Add(float64(n))
+			mRebalances.WithLabelValues("lost").Inc()
 			log.Printf("rebalance: LOST (session expired) partitions %v, dropped state of %d cards", m[*in], n)
 		}),
 	)
@@ -126,6 +138,8 @@ func main() {
 		fetches.EachError(func(t string, p int32, err error) { log.Printf("fetch %s/%d: %v", t, p, err) })
 
 		var records []*kgo.Record
+		mBatch.Observe(float64(fetches.NumRecords()))
+		mConsumed.Add(float64(fetches.NumRecords()))
 		store.Lock()
 		fetches.EachRecord(func(r *kgo.Record) {
 			records = append(records, r)
@@ -147,10 +161,16 @@ func main() {
 					rec.Headers = append(rec.Headers, h)
 				}
 			}
+			created, result := r.Timestamp, resApproved
+			if d.Decision == "suspicious" {
+				result = resSuspicious
+			}
 			cl.Produce(context.Background(), rec, func(_ *kgo.Record, err error) {
 				if err != nil {
 					log.Fatalf("produce decision: %v", err)
 				}
+				result.Inc()
+				mLatency.Observe(time.Since(created).Seconds())
 			})
 			processed.Add(1)
 		})

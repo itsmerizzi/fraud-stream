@@ -14,7 +14,7 @@ generator --> [transactions] --> rules engine --> [decisions] --> Postgres (batc
                                        +--> investigation queue --> slow workers
                                             (backpressure, retry with backoff, DLQ)
 
-Prometheus + Grafana: throughput, lag per partition, p99
+Prometheus + Grafana: throughput, lag per partition, p99 (kafka-exporter for lag)
 ```
 
 - **Generator**: producer with an adjustable rate and injected fraud patterns, writing to topic `transactions` keyed by card ID.
@@ -29,12 +29,14 @@ Stack: Go, [franz-go](https://github.com/twmb/franz-go), Kafka in KRaft mode (no
 Requires only Docker. Go is never installed on the host; every Go command runs in the `golang` image.
 
 ```
-make up       # Kafka (1 broker, KRaft) + Kafka UI at http://localhost:8080
+make up       # Kafka (1 broker, KRaft), Kafka UI http://localhost:8080, Prometheus :9090, Grafana http://localhost:3000
 make topics   # list topics in the broker
 make test     # go test
 make generate RATE=5000 DURATION=30s   # publish transactions (needs `make up`)
 make engine REPLICAS=3   # rules engine replicas (needs `make up`)
 make lag      # consumer group lag per partition
+make stress REPLICAS=1   # step the rate and find where lag stops being flat
+make profile  # 30 s CPU profile of an engine replica, while a load runs
 make detection   # decisions vs generator labels
 make down
 ```
@@ -82,6 +84,12 @@ Offsets are committed only after the broker acknowledged the batch's decisions (
 
 `make detection` reads `decisions` and prints, per injected pattern and for legit events, how many were flagged `suspicious`. Use it on a fresh topic (`make down && make up`). Only the velocity rule exists, so only `velocity_burst` is meant to be caught.
 
+### Metrics and stress test
+
+`make up` also starts Prometheus (http://localhost:9090), kafka-exporter (consumer lag per partition) and Grafana (http://localhost:3000, anonymous viewer, no login). The dashboard `fraud-stream` is provisioned from `grafana/dashboards/fraud-stream.json` and is the home page: throughput in and out, lag per partition, p50/p99 latency, decisions by result, rebalances and dropped state, batch size. The generator (containers `generator-1..8`) and every engine replica serve `/metrics` on `:2112` (`-metrics-addr`); the engine also serves `/debug/pprof` there.
+
+`make stress REPLICAS=1` starts the replicas, then steps the rate with 6 generator containers, 90 s per step, and prints one row per step: produced/consumed events/s, lag, lag growth and p99. It stops after the first rate where lag keeps growing. Options: `RATES="50000 100000 200000"`, `STEP=90`, `GENERATORS=6`. Start from a fresh topic (`make down && make up`) for every run. While a load is running, `make profile` prints a 30 s CPU profile of one engine replica. Results and the bottleneck analysis: [docs/results/phase-3.md](docs/results/phase-3.md).
+
 ## Phases
 
 The detailed plan (in Portuguese) is in [docs/plano.md](docs/plano.md).
@@ -89,7 +97,7 @@ The detailed plan (in Portuguese) is in [docs/plano.md](docs/plano.md).
 - [x] 0. Skeleton
 - [x] 1. Transaction generator
 - [x] 2. Rules engine v1
-- [ ] 3. Metrics and the first stress run
+- [x] 3. Metrics and the first stress run
 - [ ] 4. Exactly-once and the kill-a-consumer test
 - [ ] 5. State with changelog topic, amount and impossible-travel rules
 - [ ] 6. Investigation queue
