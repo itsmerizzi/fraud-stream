@@ -3,7 +3,7 @@ DOCKER_GO := docker run --rm -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -
 GO := $(DOCKER_GO) $(GO_IMAGE)
 LINT_IMAGE := golangci/golangci-lint:v2.15.0
 
-.PHONY: stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
+.PHONY: killtest verify stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
 
 up:
 	docker compose up -d --wait
@@ -40,6 +40,18 @@ lag:
 # Compares the decisions topic with the generator labels (needs a fresh topic).
 detection:
 	docker run --rm --network host -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build $(GO_IMAGE) go run ./cmd/detection
+
+# Counts decisions (read_committed): total, distinct, duplicates and, with ARGS="-sent=N", missing.
+verify:
+	docker run --rm --network host -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build $(GO_IMAGE) go run ./cmd/verify $(ARGS)
+
+# Resets the stack, SIGKILLs engine replicas during a load and verifies the decisions. It wipes the broker.
+# Example: make killtest MODE=at-least-once COUNT=5000000 RATE=50000
+MODE ?= exactly-once
+COUNT ?= 5000000
+KILL_RATE ?= 50000
+killtest:
+	scripts/killtest.sh $(MODE) $(COUNT) $(KILL_RATE)
 
 # Steps the generator rate against REPLICAS engine replicas and prints where lag stops being flat.
 # Example: make stress REPLICAS=3 RATES="100000 200000 300000" STEP=90 GENERATORS=6

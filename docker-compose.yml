@@ -92,6 +92,7 @@ services:
     environment:
       ENGINE_BROKER: kafka:19092
       ENGINE_GROUP: ${ENGINE_GROUP:-fraud-engine}
+      ENGINE_MODE: ${ENGINE_MODE:-exactly-once}
     volumes:
       - .:/app
       - fs-gomod:/go/pkg/mod
