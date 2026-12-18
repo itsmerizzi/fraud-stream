@@ -222,6 +222,16 @@ func (s *Store) Cards() (n int) {
 	return n
 }
 
+// PartitionCards is the number of cards with state in one partition.
+func (s *Store) PartitionCards(part int32) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.parts[part]; p != nil {
+		return p.Cards()
+	}
+	return 0
+}
+
 // Card returns a copy of a card's state, for tests and tools.
 func (s *Store) Card(part int32, id string) *Card {
 	s.mu.Lock()

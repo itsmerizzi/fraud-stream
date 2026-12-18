@@ -56,7 +56,7 @@ func restore(ctx context.Context, cl *kgo.Client, broker, topic string, parts []
 	}
 	defer rc.Close()
 
-	cards := map[int32]int{}
+	records := map[int32]int{}
 	for len(end) > 0 {
 		pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		fetches := rc.PollFetches(pctx)
@@ -77,15 +77,16 @@ func restore(ctx context.Context, cl *kgo.Client, broker, topic string, parts []
 						return
 					}
 					store.Restore(r.Partition, string(r.Key), c)
-					cards[r.Partition]++
+					records[r.Partition]++
 				}
 				if r.Offset+1 >= e {
 					delete(end, r.Partition)
 					d := time.Since(begin)
-					mRestoredCards.Add(float64(cards[r.Partition]))
-					mRestoreCards.WithLabelValues(fmt.Sprint(r.Partition)).Set(float64(cards[r.Partition]))
+					n := store.PartitionCards(r.Partition) // distinct cards: the changelog keeps several versions of a card until compaction
+					mRestoredCards.Add(float64(n))
+					mRestoreCards.WithLabelValues(fmt.Sprint(r.Partition)).Set(float64(n))
 					mRestoreSeconds.WithLabelValues(fmt.Sprint(r.Partition)).Set(d.Seconds())
-					log.Printf("restore: partition %d: %d cards in %v", r.Partition, cards[r.Partition], d.Round(time.Millisecond))
+					log.Printf("restore: partition %d: %d cards from %d records in %v", r.Partition, n, records[r.Partition], d.Round(time.Millisecond))
 				}
 			}
 		})
