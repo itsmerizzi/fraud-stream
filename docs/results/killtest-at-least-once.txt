@@ -1,0 +1,22 @@
+scripts/killtest.sh at-least-once 5000000 50000
+ Network fraud-stream_default Creating 
+ Network fraud-stream_default Created 
+== mode=at-least-once count=5000000 rate=50000/s replicas=3
+15s: docker kill c2c4f3a22376
+46s: docker kill 6d923d7a3eb6
+generator sent 5000000 transactions
+waiting for lag 0
+lag 3885923
+lag 2286916
+lag 0
+aborted transactions in the logs: 0
+decisions=5000084 distinct=5000000 duplicates=84 unreadable=0
+  duplicated: 01a28694-a731-7a8f-937f-6d405baa6f58
+  duplicated: 01a28694-a734-7384-9116-5da1a961d498
+  duplicated: 01a28694-a734-74c6-a68b-e34899d7b19e
+  duplicated: 01a28694-a733-70bb-affc-eca7595e7339
+  duplicated: 01a28694-a731-7b8a-8148-8bc8acbd19ea
+sent=5000000 missing=0
+exit status 1
+== at-least-once: FAILED (duplicates or missing decisions)
+make: *** [Makefile:54: killtest] Error 1

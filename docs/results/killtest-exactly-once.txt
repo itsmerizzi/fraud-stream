@@ -1,0 +1,16 @@
+scripts/killtest.sh exactly-once 5000000 50000
+ Network fraud-stream_default Creating 
+ Network fraud-stream_default Created 
+== mode=exactly-once count=5000000 rate=50000/s replicas=3
+16s: docker kill df0c1253958a
+46s: docker kill d72d215ff3dc
+generator sent 5000000 transactions
+waiting for lag 0
+lag 4066791
+lag 3028176
+lag 651110
+lag 0
+aborted transactions in the logs: 9
+decisions=5000000 distinct=5000000 duplicates=0 unreadable=0
+sent=5000000 missing=0
+== exactly-once: OK
