@@ -22,7 +22,7 @@ func main() {
 	flag.Parse()
 
 	cl, err := kgo.NewClient(kgo.SeedBrokers(*broker), kgo.ConsumeTopics(*topic),
-		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()), kgo.FetchIsolationLevel(kgo.ReadCommitted()))
 	if err != nil {
 		log.Fatal(err)
 	}
