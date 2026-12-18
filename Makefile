@@ -3,7 +3,7 @@ DOCKER_GO := docker run --rm -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -
 GO := $(DOCKER_GO) $(GO_IMAGE)
 LINT_IMAGE := golangci/golangci-lint:v2.15.0
 
-.PHONY: killtest verify stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
+.PHONY: statecheck killtest verify stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
 
 up:
 	docker compose up -d --wait
@@ -40,6 +40,10 @@ lag:
 # Compares the decisions topic with the generator labels (needs a fresh topic).
 detection:
 	docker run --rm --network host -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build $(GO_IMAGE) go run ./cmd/detection
+
+# Replays the transactions topic through the rules and compares with the published decisions (false alarms and missed flags).
+statecheck:
+	docker run --rm --network host -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build $(GO_IMAGE) go run ./cmd/statecheck $(ARGS)
 
 # Counts decisions (read_committed): total, distinct, duplicates and, with ARGS="-sent=N", missing.
 verify:

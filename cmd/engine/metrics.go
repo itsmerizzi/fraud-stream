@@ -28,6 +28,16 @@ var (
 		Name: "engine_transactions_total", Help: "Kafka transactions ended, by result (exactly-once mode)."}, []string{"result"})
 	mDropped = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "engine_cards_dropped_total", Help: "Cards whose state was dropped on rebalance."})
+	mRestoredCards = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "engine_cards_restored_total", Help: "Cards whose state was restored from the changelog."})
+	mRestoreCards = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "engine_restore_cards", Help: "Cards restored by the last restore of the partition."}, []string{"partition"})
+	mRestoreSeconds = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "engine_restore_duration_seconds", Help: "Time the last restore of the partition took (from the start of the restore of its batch of partitions)."}, []string{"partition"})
+	mChangelog = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "engine_changelog_records_total", Help: "Card states produced to the changelog in committed transactions."})
+	mRuleHits = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "engine_rule_hits_total", Help: "Times a rule fired, by rule (a decision can fire several)."}, []string{"rule"})
 )
 
 // serveMetrics exposes /metrics and /debug/pprof on addr.
