@@ -67,6 +67,15 @@
         { "refId": "B", "legendFormat": "batch p99", "expr": "histogram_quantile(0.99, sum by (le) (rate(engine_batch_size_bucket[30s])))" },
         { "refId": "C", "legendFormat": "generator produce errors/s", "expr": "sum(rate(generator_produce_errors_total[15s]))" }
       ]
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "Kafka transactions (exactly-once mode): commits and aborts per second",
+      "gridPos": { "x": 0, "y": 24, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{result}}", "expr": "sum by (result) (rate(engine_transactions_total[15s]))" }
+      ]
     }
   ]
 }

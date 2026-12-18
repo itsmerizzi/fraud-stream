@@ -38,6 +38,8 @@ make lag      # consumer group lag per partition
 make stress REPLICAS=1   # step the rate and find where lag stops being flat
 make profile  # 30 s CPU profile of an engine replica, while a load runs
 make detection   # decisions vs generator labels
+make verify ARGS="-sent=5000000"   # duplicates and missing decisions (read_committed)
+make killtest MODE=exactly-once    # SIGKILL replicas during a load, then verify (wipes the broker)
 make down
 ```
 
@@ -71,7 +73,7 @@ Decision JSON: `transaction_id`, `card_id`, `decision` (`approved` or `suspiciou
 
 **Partition ownership is state ownership.** State is a map per partition. When a rebalance moves a partition, the old owner drops its cards and the new owner starts empty, so a card can miss a detection right after a rebalance. The engine logs `gained partitions` / `lost partitions, dropped state of N cards` on every rebalance; try `make engine REPLICAS=1`, run the generator, then `make engine REPLICAS=3`. Changelog restore comes in phase 5.
 
-Offsets are committed only after the broker acknowledged the batch's decisions (at-least-once; duplicates are possible on a crash, phase 4 fixes it).
+Two modes (`-mode`, `ENGINE_MODE`): `exactly-once` (default) runs every poll as a Kafka transaction (`GroupTransactSession`, transactional ID `fraud-engine-<instance>`): the decisions and the consumed offsets commit together, and a rebalance or produce error aborts and re-reads the batch. `at-least-once` commits the offsets after the decisions are acknowledged, so a crash can produce duplicates. Start replicas in a mode with `ENGINE_MODE=at-least-once make engine REPLICAS=3`. `cmd/detection` and `cmd/verify` read `decisions` with `read_committed`.
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -81,8 +83,14 @@ Offsets are committed only after the broker acknowledged the batch's decisions (
 | `-instance` | hostname | name in every decision |
 | `-velocity-threshold`, `-velocity-window` | 5, 60s | the rule |
 | `-partitions` | 12 | only if the engine has to create `transactions` |
+| `-mode` | `exactly-once` | `exactly-once` or `at-least-once` |
+| `-transactional-id` | `fraud-engine-<instance>` | stable per replica (exactly-once) |
 
 `make detection` reads `decisions` and prints, per injected pattern and for legit events, how many were flagged `suspicious`. Use it on a fresh topic (`make down && make up`). Only the velocity rule exists, so only `velocity_burst` is meant to be caught.
+
+### Kill test
+
+`make killtest MODE=exactly-once` (or `at-least-once`; `COUNT=5000000 KILL_RATE=50000`) resets the stack, starts 3 replicas, sends COUNT transactions, `docker kill`s a replica twice during the load and restarts it, waits for lag 0 and runs `make verify`. It exits non-zero on duplicates or missing decisions: expect 0 and 0 in exactly-once and some duplicates in at-least-once. Results and the cost of transactions: [docs/results/phase-4.md](docs/results/phase-4.md).
 
 ### Metrics and stress test
 
@@ -98,7 +106,7 @@ The detailed plan (in Portuguese) is in [docs/plano.md](docs/plano.md).
 - [x] 1. Transaction generator
 - [x] 2. Rules engine v1
 - [x] 3. Metrics and the first stress run
-- [ ] 4. Exactly-once and the kill-a-consumer test
+- [x] 4. Exactly-once and the kill-a-consumer test
 - [ ] 5. State with changelog topic, amount and impossible-travel rules
 - [ ] 6. Investigation queue
 - [ ] 7. Batch writes to Postgres

@@ -24,6 +24,8 @@ var (
 		Name: "engine_batch_size", Help: "Records per poll.", Buckets: prometheus.ExponentialBuckets(1, 4, 10)})
 	mRebalances = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "engine_rebalances_total", Help: "Rebalance callbacks that moved partitions, by event."}, []string{"event"})
+	mTxns = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "engine_transactions_total", Help: "Kafka transactions ended, by result (exactly-once mode)."}, []string{"result"})
 	mDropped = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "engine_cards_dropped_total", Help: "Cards whose state was dropped on rebalance."})
 )
