@@ -3,7 +3,7 @@ DOCKER_GO := docker run --rm -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -
 GO := $(DOCKER_GO) $(GO_IMAGE)
 LINT_IMAGE := golangci/golangci-lint:v2.15.0
 
-.PHONY: statecheck killtest verify stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
+.PHONY: investigator investigator-logs investigator-stop risk-set investcheck investigate statecheck killtest verify stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
 
 up:
 	docker compose up -d --wait
@@ -68,6 +68,32 @@ stress:
 # 30 s CPU profile of one engine replica (run it while a load is on). Example: make profile > profile.txt
 profile:
 	docker compose --profile engine run --rm --no-deps --entrypoint sh engine -c 'wget -qO /tmp/p.gz "http://engine:2112/debug/pprof/profile?seconds=30" && go tool pprof -top -nodecount=25 /tmp/p.gz && go tool pprof -top -cum -nodecount=25 /tmp/p.gz'
+
+# Starts the risk service and INVESTIGATORS investigator replicas. Example: make investigator INVESTIGATORS=2
+INVESTIGATORS ?= 1
+investigator:
+	docker compose --profile investigator up -d --scale investigator=$(INVESTIGATORS) riskapi investigator
+
+investigator-logs:
+	docker compose --profile investigator logs -f investigator riskapi
+
+investigator-stop:
+	docker compose --profile investigator stop investigator riskapi
+
+# Changes the risk service at runtime. Example: make risk-set SET="latency=500ms&jitter=2s&error-rate=0.2"
+SET ?=
+risk-set:
+	curl -s -X POST "localhost:8081/admin?$(SET)"
+
+# Every suspicious decision must have exactly one result or one DLQ entry (needs a fresh stack).
+investcheck:
+	docker run --rm --network host -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build $(GO_IMAGE) go run ./cmd/investcheck $(ARGS)
+
+# Phase 6 runs. Each resets the stack and writes docs/results/phase-6-<name>.tsv; see the README.
+# Example: make investigate SCENARIO=degrade
+SCENARIO ?= steady
+investigate:
+	scripts/investigate.sh $(SCENARIO)
 
 test:
 	$(GO) go test ./...

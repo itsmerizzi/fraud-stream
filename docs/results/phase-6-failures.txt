@@ -1,0 +1,15 @@
+== failures: rate=1000/s duration=180s fraud=0.05 investigators=1 sent=180001
+calls by outcome:
+  ok 6332.00
+  500 2804.00
+  timeout 1028.00
+  429 -
+  error -
+retries by level:
+  retry-1 2411.00
+  retry-2 911.00
+  retry-3 362.00
+dlq 148.00 results 6332.00
+engine suspicious decisions 6480.00
+suspicious=6480 with_result=6332 dlq_only=148 both=0 missing=0 unknown=0
+extra_result_records=0 extra_dlq_records=0

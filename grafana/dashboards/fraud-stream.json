@@ -104,6 +104,86 @@
       "targets": [
         { "refId": "A", "legendFormat": "{{rule}}", "expr": "sum by (rule) (rate(engine_rule_hits_total[15s]))" }
       ]
+    },
+    {
+      "id": 11, "type": "timeseries", "title": "Investigation: engine throughput stays flat (events/s)",
+      "gridPos": { "x": 0, "y": 40, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "engine consumed", "expr": "sum(rate(engine_records_consumed_total[15s]))" },
+        { "refId": "B", "legendFormat": "suspicious decisions", "expr": "sum(rate(engine_decisions_total{result=\"suspicious\"}[15s]))" },
+        { "refId": "C", "legendFormat": "investigations finished (results)", "expr": "sum(rate(investigator_results_total[15s]))" }
+      ]
+    },
+    {
+      "id": 12, "type": "timeseries", "title": "Investigator group lag (records)",
+      "gridPos": { "x": 12, "y": 40, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "decisions", "expr": "sum(kafka_consumergroup_lag{consumergroup=\"fraud-investigator\", topic=\"decisions\"})" },
+        { "refId": "B", "legendFormat": "{{topic}}", "expr": "sum by (topic) (kafka_consumergroup_lag{consumergroup=\"fraud-investigator\", topic=~\"investigations-retry-.*\"})" },
+        { "refId": "C", "legendFormat": "engine lag (transactions)", "expr": "sum(kafka_consumergroup_lag{consumergroup=\"fraud-engine\", topic=\"transactions\"})" }
+      ]
+    },
+    {
+      "id": 13, "type": "timeseries", "title": "In-flight calls, pending records, paused partitions",
+      "gridPos": { "x": 0, "y": 48, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "in-flight calls", "expr": "sum(investigator_inflight_calls)" },
+        { "refId": "B", "legendFormat": "pending records", "expr": "sum(investigator_pending_records)" },
+        { "refId": "C", "legendFormat": "paused partitions", "expr": "sum(investigator_paused_partitions)" }
+      ]
+    },
+    {
+      "id": 14, "type": "timeseries", "title": "Calls by outcome (per second)",
+      "gridPos": { "x": 12, "y": 48, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{outcome}}", "expr": "sum by (outcome) (rate(investigator_calls_total[15s]))" }
+      ]
+    },
+    {
+      "id": 15, "type": "timeseries", "title": "Call latency p50 / p99 (s)",
+      "gridPos": { "x": 0, "y": 56, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "p50", "expr": "histogram_quantile(0.5, sum by (le) (rate(investigator_call_duration_seconds_bucket[30s])))" },
+        { "refId": "B", "legendFormat": "p99", "expr": "histogram_quantile(0.99, sum by (le) (rate(investigator_call_duration_seconds_bucket[30s])))" }
+      ]
+    },
+    {
+      "id": 16, "type": "timeseries", "title": "Retries by level (per second) and DLQ (total)",
+      "gridPos": { "x": 12, "y": 56, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "retry level {{level}}/s", "expr": "sum by (level) (rate(investigator_retries_total[15s]))" },
+        { "refId": "B", "legendFormat": "DLQ total", "expr": "sum(investigator_dlq_total)" }
+      ]
+    },
+    {
+      "id": 17, "type": "timeseries", "title": "Investigator memory (resident, bytes) per replica",
+      "gridPos": { "x": 0, "y": 64, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{instance}}", "expr": "process_resident_memory_bytes{job=\"investigator\"}" }
+      ]
+    },
+    {
+      "id": 18, "type": "timeseries", "title": "Risk service requests by outcome (per second)",
+      "gridPos": { "x": 12, "y": 64, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{outcome}}", "expr": "sum by (outcome) (rate(riskapi_requests_total[15s]))" }
+      ]
     }
   ]
 }

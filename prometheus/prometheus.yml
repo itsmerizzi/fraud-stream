@@ -13,6 +13,15 @@ scrape_configs:
   - job_name: generator
     static_configs:
       - targets: [generator-1:2112, generator-2:2112, generator-3:2112, generator-4:2112, generator-5:2112, generator-6:2112, generator-7:2112, generator-8:2112]
+  - job_name: investigator
+    dns_sd_configs:
+      - names: [investigator]
+        type: A
+        port: 2112
+        refresh_interval: 5s
+  - job_name: riskapi
+    static_configs:
+      - targets: [riskapi:8081]
   - job_name: kafka
     static_configs:
       - targets: [kafka-exporter:9308]
