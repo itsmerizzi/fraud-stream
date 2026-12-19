@@ -119,6 +119,14 @@ func (t *Tracker) Open() int {
 	return t.open
 }
 
+// Owns reports whether the partition is still tracked, that is, not revoked since its
+// records were observed. Workers check it to skip work the next owner will redo.
+func (t *Tracker) Owns(tp TP) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.parts[tp] != nil
+}
+
 // Drop forgets a partition (revoked): its unfinished records belong to the next owner.
 func (t *Tracker) Drop(tp TP) {
 	t.mu.Lock()

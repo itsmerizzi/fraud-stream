@@ -98,6 +98,43 @@ services:
       - fs-gomod:/go/pkg/mod
       - fs-gobuild:/root/.cache/go-build
 
+  # Simulated external risk service. Run with `make investigator`; settings change at runtime with `make risk-set`.
+  riskapi:
+    profiles: ["investigator"]
+    image: golang:1.25-alpine
+    working_dir: /app
+    entrypoint: ["go", "run", "./cmd/riskapi"]
+    ports:
+      - "8081:8081"
+    environment:
+      RISKAPI_CAPACITY: ${RISKAPI_CAPACITY:-100}
+      RISKAPI_LATENCY: ${RISKAPI_LATENCY:-50ms}
+      RISKAPI_JITTER: ${RISKAPI_JITTER:-250ms}
+      RISKAPI_ERROR_RATE: ${RISKAPI_ERROR_RATE:-0}
+      RISKAPI_TIMEOUT_RATE: ${RISKAPI_TIMEOUT_RATE:-0}
+    volumes:
+      - .:/app
+      - fs-gomod:/go/pkg/mod
+      - fs-gobuild:/root/.cache/go-build
+
+  # Run with `make investigator REPLICAS=2`; every replica joins the same consumer group.
+  investigator:
+    profiles: ["investigator"]
+    image: golang:1.25-alpine
+    working_dir: /app
+    entrypoint: ["go", "run", "./cmd/investigator"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      INVESTIGATOR_BROKER: kafka:19092
+      INVESTIGATOR_RISK_URL: http://riskapi:8081
+      INVESTIGATOR_RETRY_DELAYS: ${INVESTIGATOR_RETRY_DELAYS:-2s,8s,30s}
+    volumes:
+      - .:/app
+      - fs-gomod:/go/pkg/mod
+      - fs-gobuild:/root/.cache/go-build
+
 volumes:
   fs-gomod:
     name: fs-gomod

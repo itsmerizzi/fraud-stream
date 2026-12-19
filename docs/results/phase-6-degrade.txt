@@ -1,0 +1,15 @@
+== degrade: rate=1000/s duration=240s fraud=0.05 investigators=1 sent=240002
+calls by outcome:
+  ok 8840.00
+  500 -
+  timeout -
+  429 -
+  error -
+retries by level:
+  retry-1 -
+  retry-2 -
+  retry-3 -
+dlq 0.00 results 8840.00
+engine suspicious decisions 8840.00
+suspicious=8840 with_result=8840 dlq_only=0 both=0 missing=0 unknown=0
+extra_result_records=0 extra_dlq_records=0

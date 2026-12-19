@@ -68,7 +68,13 @@ func TestTrackerPartitionsAreIndependentAndDrop(t *testing.T) {
 	if c, ok := tr.Finish(other, 0); !ok || c.Offset != 1 || c.TP != other {
 		t.Fatalf("got %v %v", c, ok)
 	}
+	if !tr.Owns(tp) {
+		t.Fatal("observed partition must be owned")
+	}
 	tr.Drop(tp)
+	if tr.Owns(tp) {
+		t.Fatal("dropped partition must not be owned")
+	}
 	if tr.Open() != 0 {
 		t.Fatalf("open = %d after drop", tr.Open())
 	}

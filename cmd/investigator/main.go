@@ -195,7 +195,9 @@ func main() {
 				if ctx.Err() != nil {
 					return
 				}
-				work(ctx, hc, *riskURL, bucket, pol, cl, j, *instance, *outTopic, *dlqTopic, *retryTopic, finish(j))
+				// A revoked partition's records are redone by its next owner: skip them here.
+				owned := func() bool { return tr.Owns(investigate.TP{Topic: j.rec.Topic, Part: j.rec.Partition}) }
+				work(ctx, hc, *riskURL, bucket, pol, cl, j, *instance, *outTopic, *dlqTopic, *retryTopic, owned, finish(j))
 			}
 		}()
 	}
@@ -261,8 +263,8 @@ func header(r *kgo.Record, key string) string {
 
 // work makes one attempt for a job and routes it: result, retry topic or DLQ.
 func work(ctx context.Context, hc *http.Client, url string, bucket *investigate.Bucket, pol investigate.Policy,
-	cl *kgo.Client, j job, instance, outTopic, dlqTopic, retryTopic string, done func(*kgo.Record, error)) {
-	if bucket.Wait(ctx) != nil {
+	cl *kgo.Client, j job, instance, outTopic, dlqTopic, retryTopic string, owned func() bool, done func(*kgo.Record, error)) {
+	if bucket.Wait(ctx) != nil || !owned() {
 		return
 	}
 	attempt := j.attempt + 1
@@ -272,7 +274,7 @@ func work(ctx context.Context, hc *http.Client, url string, bucket *investigate.
 	status, score, verdict, err := call(ctx, hc, url, body)
 	lat := time.Since(start)
 	mBusy.Dec()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || !owned() {
 		return
 	}
 	outcome := investigate.Classify(status, err)
