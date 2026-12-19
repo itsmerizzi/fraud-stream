@@ -19,6 +19,12 @@ scrape_configs:
         type: A
         port: 2112
         refresh_interval: 5s
+  - job_name: sink
+    dns_sd_configs:
+      - names: [sink]
+        type: A
+        port: 2112
+        refresh_interval: 5s
   - job_name: riskapi
     static_configs:
       - targets: [riskapi:8081]

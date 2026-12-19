@@ -64,6 +64,26 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
 
+  # Phase 7 sink target. The schema comes from migrations/ on the first start. PGDATA is outside the
+  # image's declared volume on purpose: the data lives and dies with the container, so `make down` resets it
+  # (no orphan volumes). Default settings otherwise: fsync and synchronous_commit on. Host access: localhost:5433.
+  postgres:
+    image: postgres:17.5-alpine
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_USER: fraud
+      POSTGRES_PASSWORD: fraud
+      POSTGRES_DB: fraud
+      PGDATA: /pgdata
+    volumes:
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fraud -d fraud"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
   # Run with `make generate`; flags go after the service name, see README.
   generator:
     profiles: ["generator"]
@@ -130,6 +150,30 @@ services:
       INVESTIGATOR_BROKER: kafka:19092
       INVESTIGATOR_RISK_URL: http://riskapi:8081
       INVESTIGATOR_RETRY_DELAYS: ${INVESTIGATOR_RETRY_DELAYS:-2s,8s,30s}
+    volumes:
+      - .:/app
+      - fs-gomod:/go/pkg/mod
+      - fs-gobuild:/root/.cache/go-build
+
+  # Run with `make sink SINKS=2`; every replica joins the same consumer group (fraud-sink).
+  sink:
+    profiles: ["sink"]
+    image: golang:1.25-alpine
+    working_dir: /app
+    entrypoint: ["go", "run", "./cmd/sink"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      SINK_BROKER: kafka:19092
+      SINK_DSN: postgres://fraud:fraud@postgres:5432/fraud
+      SINK_STRATEGY: ${SINK_STRATEGY:-copy}
+      SINK_BATCH_SIZE: ${SINK_BATCH_SIZE:-5000}
+      SINK_BATCH_INTERVAL: ${SINK_BATCH_INTERVAL:-200ms}
+      SINK_GROUP: ${SINK_GROUP:-fraud-sink}
+      SINK_EXIT_WHEN_IDLE: ${SINK_EXIT_WHEN_IDLE:-0}
     volumes:
       - .:/app
       - fs-gomod:/go/pkg/mod
