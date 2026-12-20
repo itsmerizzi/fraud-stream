@@ -1,0 +1,98 @@
+ Network fraud-stream_default Creating 
+ Network fraud-stream_default Created 
+ Container fraud-stream-postgres-1 Creating 
+ Container fraud-stream-kafka-1 Creating 
+ Container fraud-stream-prometheus-1 Creating 
+ Container fraud-stream-prometheus-1 Created 
+ Container fraud-stream-kafka-1 Created 
+ Container fraud-stream-grafana-1 Creating 
+ Container fraud-stream-kafka-ui-1 Creating 
+ Container fraud-stream-kafka-exporter-1 Creating 
+ Container fraud-stream-postgres-1 Created 
+ Container fraud-stream-grafana-1 Created 
+ Container fraud-stream-kafka-exporter-1 Created 
+ Container fraud-stream-kafka-ui-1 Created 
+ Container fraud-stream-postgres-1 Starting 
+ Container fraud-stream-prometheus-1 Starting 
+ Container fraud-stream-kafka-1 Starting 
+ Container fraud-stream-postgres-1 Started 
+ Container fraud-stream-prometheus-1 Started 
+ Container fraud-stream-grafana-1 Starting 
+ Container fraud-stream-kafka-1 Started 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-grafana-1 Started 
+ Container fraud-stream-kafka-1 Healthy 
+ Container fraud-stream-kafka-ui-1 Starting 
+ Container fraud-stream-kafka-exporter-1 Starting 
+ Container fraud-stream-kafka-ui-1 Started 
+ Container fraud-stream-kafka-exporter-1 Started 
+ Container fraud-stream-prometheus-1 Waiting 
+ Container fraud-stream-postgres-1 Waiting 
+ Container fraud-stream-grafana-1 Waiting 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-kafka-ui-1 Waiting 
+ Container fraud-stream-kafka-exporter-1 Waiting 
+ Container fraud-stream-grafana-1 Healthy 
+ Container fraud-stream-kafka-exporter-1 Healthy 
+ Container fraud-stream-kafka-1 Healthy 
+ Container fraud-stream-prometheus-1 Healthy 
+ Container fraud-stream-postgres-1 Healthy 
+ Container fraud-stream-kafka-ui-1 Healthy 
+== kill: rate=10000/s duration=120s fraud=0.005 sinks=2 strategy=copy batch=5000
+time="2026-12-19T17:45:13-03:00" level=warning msg="volume \"fs-gomod\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+time="2026-12-19T17:45:13-03:00" level=warning msg="volume \"fs-gobuild\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container fraud-stream-kafka-1 Running 
+ Container fraud-stream-engine-1 Creating 
+ Container fraud-stream-engine-1 Created 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-kafka-1 Healthy 
+ Container fraud-stream-engine-1 Starting 
+ Container fraud-stream-engine-1 Started 
+time="2026-12-19T17:45:13-03:00" level=warning msg="volume \"fs-gomod\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+time="2026-12-19T17:45:13-03:00" level=warning msg="volume \"fs-gobuild\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container fraud-stream-kafka-1 Running 
+ Container fraud-stream-riskapi-1 Creating 
+ Container fraud-stream-investigator-1 Creating 
+ Container fraud-stream-investigator-1 Created 
+ Container fraud-stream-riskapi-1 Created 
+ Container fraud-stream-riskapi-1 Starting 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-kafka-1 Healthy 
+ Container fraud-stream-investigator-1 Starting 
+ Container fraud-stream-riskapi-1 Started 
+ Container fraud-stream-investigator-1 Started 
+time="2026-12-19T17:45:45-03:00" level=warning msg="volume \"fs-gomod\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+time="2026-12-19T17:45:45-03:00" level=warning msg="volume \"fs-gobuild\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container fraud-stream-kafka-1 Running 
+ Container fraud-stream-postgres-1 Running 
+ Container fraud-stream-sink-2 Creating 
+ Container fraud-stream-sink-1 Creating 
+ Container fraud-stream-sink-2 Created 
+ Container fraud-stream-sink-1 Created 
+ Container fraud-stream-postgres-1 Waiting 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-postgres-1 Healthy 
+ Container fraud-stream-kafka-1 Healthy 
+ Container fraud-stream-sink-1 Starting 
+ Container fraud-stream-sink-1 Started 
+ Container fraud-stream-sink-2 Starting 
+ Container fraud-stream-sink-2 Started 
+time="2026-12-19T17:46:05-03:00" level=warning msg="volume \"fs-gomod\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+time="2026-12-19T17:46:05-03:00" level=warning msg="volume \"fs-gobuild\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container fraud-stream-kafka-1 Running 
+ Container fraud-stream-kafka-1 Waiting 
+ Container fraud-stream-kafka-1 Healthy 
+ Container generator-1 Creating 
+ Container generator-1 Created 
+44s: docker kill sink replica 13c150c7910d
+83s: docker kill sink replica 2846b0071050
+generator sent 1199998 transactions
+draining
+== kill: rate=10000/s duration=120s fraud=0.005 sinks=2 strategy=copy batch=5000 sent=1199998
+engine decisions 1199998.00 (suspicious 6656.00)
+sink (surviving process counters): received decisions 722593.00 written 722593.00; investigations received 4827.00 written 4827.00
+flush errors 0.00, offset commit errors 0.00
+decisions:      postgres rows=1199998 distinct=1199998 duplicated_ids=0 | kafka distinct=1199998
+investigations: postgres rows=6656 duplicated_ids=0 orphans=0 | kafka suspicious with result=6656
+sinkcheck: OK
+== kill: OK

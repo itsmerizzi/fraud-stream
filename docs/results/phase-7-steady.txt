@@ -1,0 +1,7 @@
+== steady: rate=10000/s duration=120s fraud=0.005 sinks=1 strategy=copy batch=5000 sent=1200007
+engine decisions 1200007.00 (suspicious 6656.00)
+sink (surviving process counters): received decisions 1200007.00 written 1200007.00; investigations received 6656.00 written 6656.00
+flush errors 0.00, offset commit errors 0.00
+decisions:      postgres rows=1200007 distinct=1200007 duplicated_ids=0 | kafka distinct=1200007
+investigations: postgres rows=6656 duplicated_ids=0 orphans=0 | kafka suspicious with result=6656
+sinkcheck: OK

@@ -1,0 +1,7 @@
+== slowdb: rate=10000/s duration=150s fraud=0.005 sinks=1 strategy=copy batch=5000 sent=1500002
+engine decisions 1500002.00 (suspicious 8894.00)
+sink (surviving process counters): received decisions 1500002.00 written 1500002.00; investigations received 8894.00 written 8894.00
+flush errors 0.00, offset commit errors 0.00
+decisions:      postgres rows=1500002 distinct=1500002 duplicated_ids=0 | kafka distinct=1500002
+investigations: postgres rows=8894 duplicated_ids=0 orphans=0 | kafka suspicious with result=8894
+sinkcheck: OK

@@ -3,7 +3,7 @@ DOCKER_GO := docker run --rm -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -
 GO := $(DOCKER_GO) $(GO_IMAGE)
 LINT_IMAGE := golangci/golangci-lint:v2.15.0
 
-.PHONY: investigator investigator-logs investigator-stop risk-set investcheck investigate statecheck killtest verify stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
+.PHONY: sink sink-logs sink-stop psql sinkcheck sinkbench sinkrun test-db investigator investigator-logs investigator-stop risk-set investcheck investigate statecheck killtest verify stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
 
 up:
 	docker compose up -d --wait
@@ -95,8 +95,42 @@ SCENARIO ?= steady
 investigate:
 	scripts/investigate.sh $(SCENARIO)
 
+# Starts the Postgres sink replicas. Example: make sink SINKS=2 STRATEGY=multi (strategy: row, multi, copy)
+SINKS ?= 1
+STRATEGY ?= copy
+sink:
+	SINK_STRATEGY=$(STRATEGY) docker compose --profile sink up -d --scale sink=$(SINKS) sink
+
+sink-logs:
+	docker compose --profile sink logs -f sink
+
+sink-stop:
+	docker compose --profile sink stop sink
+
+# Opens psql in the database. Example: make psql ARGS='-c "SELECT count(*) FROM decisions"'
+psql:
+	docker compose exec postgres psql -U fraud -d fraud $(ARGS)
+
+# After a run with sink lag 0: rows in Postgres == distinct decisions in Kafka, no transaction ID twice (scripts/sinkcheck.sql).
+sinkcheck:
+	scripts/sinkcheck.sh
+
+# Phase 7 (a): strategies x batch sizes against a backlog. Wipes the stack. Example: make sinkbench BENCH_COUNT=1000000
+BENCH_COUNT ?= 1000000
+sinkbench:
+	scripts/sinkbench.sh $(BENCH_COUNT)
+
+# Phase 7 (b) to (d): scenario steady, slowdb or kill. Wipes the stack. Example: make sinkrun SINK_SCENARIO=slowdb
+SINK_SCENARIO ?= steady
+sinkrun:
+	scripts/sinkrun.sh $(SINK_SCENARIO)
+
 test:
 	$(GO) go test ./...
+
+# Also runs the tests that need Postgres (idempotent write, every strategy); needs `make up`.
+test-db:
+	docker run --rm --network host -e SINK_TEST_DSN=postgres://fraud:fraud@localhost:5433/fraud -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -v fs-gobuild:/root/.cache/go-build $(GO_IMAGE) go test -count=1 ./internal/sink/
 
 fmt:
 	$(GO) gofmt -l -w .

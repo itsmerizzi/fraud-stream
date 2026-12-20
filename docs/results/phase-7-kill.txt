@@ -1,0 +1,7 @@
+== kill: rate=10000/s duration=120s fraud=0.005 sinks=2 strategy=copy batch=5000 sent=1199998
+engine decisions 1199998.00 (suspicious 6656.00)
+sink (surviving process counters): received decisions 722593.00 written 722593.00; investigations received 4827.00 written 4827.00
+flush errors 0.00, offset commit errors 0.00
+decisions:      postgres rows=1199998 distinct=1199998 duplicated_ids=0 | kafka distinct=1199998
+investigations: postgres rows=6656 duplicated_ids=0 orphans=0 | kafka suspicious with result=6656
+sinkcheck: OK

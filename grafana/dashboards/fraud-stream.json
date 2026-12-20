@@ -184,6 +184,64 @@
       "targets": [
         { "refId": "A", "legendFormat": "{{outcome}}", "expr": "sum by (outcome) (rate(riskapi_requests_total[15s]))" }
       ]
+    },
+    {
+      "id": 19, "type": "timeseries", "title": "Sink: rows written per second by table (and duplicates absorbed)",
+      "gridPos": { "x": 0, "y": 72, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{table}}", "expr": "sum by (table) (rate(sink_rows_written_total[15s]))" },
+        { "refId": "B", "legendFormat": "duplicates absorbed", "expr": "sum(rate(sink_rows_received_total[15s])) - sum(rate(sink_rows_written_total[15s]))" }
+      ]
+    },
+    {
+      "id": 20, "type": "timeseries", "title": "Sink lag (records) by topic",
+      "gridPos": { "x": 12, "y": 72, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{topic}}", "expr": "sum by (topic) (kafka_consumergroup_lag{consumergroup=\"fraud-sink\"})" }
+      ]
+    },
+    {
+      "id": 21, "type": "timeseries", "title": "Sink flush duration p50 and p99 (database transaction)",
+      "gridPos": { "x": 0, "y": 80, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "p50", "expr": "histogram_quantile(0.5, sum by (le) (rate(sink_flush_duration_seconds_bucket[30s])))" },
+        { "refId": "B", "legendFormat": "p99", "expr": "histogram_quantile(0.99, sum by (le) (rate(sink_flush_duration_seconds_bucket[30s])))" }
+      ]
+    },
+    {
+      "id": 22, "type": "timeseries", "title": "Sink batch size (records per flush) p50 and p99",
+      "gridPos": { "x": 12, "y": 80, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "p50", "expr": "histogram_quantile(0.5, sum by (le) (rate(sink_batch_rows_bucket[30s])))" },
+        { "refId": "B", "legendFormat": "p99", "expr": "histogram_quantile(0.99, sum by (le) (rate(sink_batch_rows_bucket[30s])))" }
+      ]
+    },
+    {
+      "id": 23, "type": "timeseries", "title": "Sink flush errors per second and records buffered in the replica",
+      "gridPos": { "x": 0, "y": 88, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "flush errors/s", "expr": "sum(rate(sink_flush_errors_total[15s]))" },
+        { "refId": "B", "legendFormat": "buffered {{instance}}", "expr": "sink_buffered_records" }
+      ]
+    },
+    {
+      "id": 24, "type": "timeseries", "title": "Sink memory (resident, bytes) per replica",
+      "gridPos": { "x": 12, "y": 88, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "{{instance}}", "expr": "process_resident_memory_bytes{job=\"sink\"}" }
+      ]
     }
   ]
 }
