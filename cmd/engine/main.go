@@ -54,7 +54,7 @@ type decision struct {
 func main() {
 	host, _ := os.Hostname()
 	var (
-		broker     = flag.String("broker", "localhost:9092", "Kafka bootstrap address")
+		broker     = flag.String("broker", "localhost:9092", "Kafka bootstrap addresses, comma separated")
 		in         = flag.String("topic", "transactions", "topic to consume")
 		out        = flag.String("decisions-topic", "decisions", "topic to publish decisions to")
 		group      = flag.String("group", "fraud-engine", "consumer group")
@@ -102,7 +102,7 @@ func main() {
 		func() float64 { return float64(store.Cards()) })
 
 	opts := []kgo.Opt{
-		kgo.SeedBrokers(*broker),
+		kgo.SeedBrokers(strings.Split(*broker, ",")...),
 		kgo.ConsumerGroup(*group),
 		kgo.ConsumeTopics(*in),
 		kgo.DisableAutoCommit(),
@@ -349,12 +349,20 @@ func ensureTopics(ctx context.Context, cl *kgo.Client, in, out, changelog string
 	if err := create(in, partitions, nil); err != nil {
 		return err
 	}
-	details, err := adm.ListTopics(ctx, in)
-	if err != nil {
-		return err
+	// A topic created a moment ago can still show no partitions (replicated cluster: the metadata
+	// reaches the other brokers a little later), so ask again for a few seconds.
+	var n int32
+	for i := 0; i < 20 && n == 0; i++ {
+		details, err := adm.ListTopics(ctx, in)
+		if err != nil {
+			return err
+		}
+		// Same partition count as the input, so a card keeps its partition number end to end.
+		n = int32(len(details[in].Partitions))
+		if n == 0 {
+			time.Sleep(500 * time.Millisecond)
+		}
 	}
-	// Same partition count as the input, so a card keeps its partition number end to end.
-	n := int32(len(details[in].Partitions))
 	if err := create(out, n, nil); err != nil {
 		return err
 	}

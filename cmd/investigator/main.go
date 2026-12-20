@@ -67,7 +67,7 @@ type job struct {
 func main() {
 	host, _ := os.Hostname()
 	var (
-		broker     = flag.String("broker", "localhost:9092", "Kafka bootstrap address")
+		broker     = flag.String("broker", "localhost:9092", "Kafka bootstrap addresses, comma separated")
 		in         = flag.String("topic", "decisions", "topic to read; only suspicious decisions are investigated")
 		group      = flag.String("group", "fraud-investigator", "consumer group")
 		instance   = flag.String("instance", host, "name written in every result")
@@ -140,7 +140,7 @@ func main() {
 		}
 	}
 	cl, err = kgo.NewClient(
-		kgo.SeedBrokers(*broker),
+		kgo.SeedBrokers(strings.Split(*broker, ",")...),
 		kgo.ConsumerGroup(*group),
 		kgo.ConsumeTopics(topics...),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
@@ -407,7 +407,7 @@ func (p *pauser) sync(cl *kgo.Client, open, max int) {
 }
 
 func ensureTopics(ctx context.Context, broker string, partitions int32, in, dlq, results string, retries []string) error {
-	cl, err := kgo.NewClient(kgo.SeedBrokers(broker))
+	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(broker, ",")...))
 	if err != nil {
 		return err
 	}

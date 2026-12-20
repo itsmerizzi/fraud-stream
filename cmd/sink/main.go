@@ -49,7 +49,7 @@ type tp struct {
 
 func main() {
 	var (
-		broker      = flag.String("broker", "localhost:9092", "Kafka bootstrap address")
+		broker      = flag.String("broker", "localhost:9092", "Kafka bootstrap addresses, comma separated")
 		group       = flag.String("group", "fraud-sink", "consumer group")
 		decisions   = flag.String("decisions-topic", "decisions", "decisions topic")
 		results     = flag.String("results-topic", "investigation-results", "investigation results topic")
@@ -91,7 +91,7 @@ func main() {
 	}
 
 	cl, err := kgo.NewClient(
-		kgo.SeedBrokers(*broker),
+		kgo.SeedBrokers(strings.Split(*broker, ",")...),
 		kgo.ConsumerGroup(*group),
 		kgo.ConsumeTopics(*decisions, *results),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),

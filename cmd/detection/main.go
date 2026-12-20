@@ -29,12 +29,12 @@ type count struct {
 func newCount() *count { return &count{rules: map[string]int{}, instances: map[string]bool{}} }
 
 func main() {
-	broker := flag.String("broker", "localhost:9092", "Kafka bootstrap address")
+	broker := flag.String("broker", "localhost:9092", "Kafka bootstrap addresses, comma separated")
 	topic := flag.String("topic", "decisions", "decisions topic")
 	idle := flag.Duration("idle", 5*time.Second, "stop after this long without records")
 	flag.Parse()
 
-	cl, err := kgo.NewClient(kgo.SeedBrokers(*broker), kgo.ConsumeTopics(*topic),
+	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(*broker, ",")...), kgo.ConsumeTopics(*topic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()), kgo.FetchIsolationLevel(kgo.ReadCommitted()))
 	if err != nil {
 		log.Fatal(err)
