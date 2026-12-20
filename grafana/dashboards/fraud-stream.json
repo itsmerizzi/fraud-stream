@@ -242,6 +242,38 @@
       "targets": [
         { "refId": "A", "legendFormat": "{{instance}}", "expr": "process_resident_memory_bytes{job=\"sink\"}" }
       ]
+    },
+    {
+      "id": 25, "type": "timeseries", "title": "Cluster: under-replicated partitions and partitions below min ISR (2)",
+      "gridPos": { "x": 0, "y": 96, "w": 8, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "under-replicated", "expr": "sum(kafka_topic_partition_under_replicated_partition)" },
+        { "refId": "B", "legendFormat": "ISR below 2 (writes refused)", "expr": "count(kafka_topic_partition_in_sync_replica < 2) or vector(0)" }
+      ]
+    },
+    {
+      "id": 26, "type": "timeseries", "title": "Cluster: brokers up and partitions without a leader (offline)",
+      "gridPos": { "x": 8, "y": 96, "w": 8, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "brokers", "expr": "kafka_brokers" },
+        { "refId": "B", "legendFormat": "partitions without a leader", "expr": "count(kafka_topic_partition_leader == -1) or vector(0)" }
+      ]
+    },
+    {
+      "id": 27, "type": "timeseries", "title": "Cluster: smallest ISR per topic (a drop is an ISR shrink) and partitions led by each broker",
+      "gridPos": { "x": 16, "y": 96, "w": 8, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "legendFormat": "min ISR {{topic}}", "expr": "min by (topic) (kafka_topic_partition_in_sync_replica{topic!~\"__.*\"})" },
+        { "refId": "B", "legendFormat": "led by broker 1", "expr": "count(kafka_topic_partition_leader == 1) or vector(0)" },
+        { "refId": "C", "legendFormat": "led by broker 2", "expr": "count(kafka_topic_partition_leader == 2) or vector(0)" },
+        { "refId": "D", "legendFormat": "led by broker 3", "expr": "count(kafka_topic_partition_leader == 3) or vector(0)" }
+      ]
     }
   ]
 }
