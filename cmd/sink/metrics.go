@@ -15,7 +15,7 @@ var (
 	mWritten = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "sink_rows_written_total", Help: "Rows really inserted, by table. Received minus written is what the idempotent write absorbed."}, []string{"table"})
 	mBatchRows = promauto.NewHistogram(prometheus.HistogramOpts{
-		Name: "sink_batch_rows", Help: "Records per flush.", Buckets: prometheus.ExponentialBuckets(1, 4, 9)}) // 1 .. 65536
+		Name: "sink_batch_rows", Help: "Records per flush.", Buckets: []float64{1, 10, 100, 500, 1000, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 15000, 20000, 40000}})
 	mFlush = promauto.NewHistogram(prometheus.HistogramOpts{
 		Name: "sink_flush_duration_seconds", Help: "Database transaction of a flush, from BEGIN to the end of COMMIT, retries of a failed one excluded.",
 		Buckets: prometheus.ExponentialBuckets(0.001, 2, 18)}) // 1 ms .. 131 s

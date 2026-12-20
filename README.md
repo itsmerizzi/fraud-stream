@@ -29,7 +29,7 @@ Stack: Go, [franz-go](https://github.com/twmb/franz-go), Kafka in KRaft mode (no
 Requires only Docker. Go is never installed on the host; every Go command runs in the `golang` image.
 
 ```
-make up       # Kafka (1 broker, KRaft), Kafka UI http://localhost:8080, Prometheus :9090, Grafana http://localhost:3000
+make up       # Kafka (1 broker, KRaft), Postgres :5433, Kafka UI http://localhost:8080, Prometheus :9090, Grafana http://localhost:3000
 make topics   # list topics in the broker
 make test     # go test
 make generate RATE=5000 DURATION=30s   # publish transactions (needs `make up`)
@@ -44,6 +44,9 @@ make killtest MODE=exactly-once    # SIGKILL replicas during a load, then verify
 make investigator INVESTIGATORS=2   # risk service + investigator replicas (needs `make up`)
 make risk-set SET="latency=500ms&jitter=2s&error-rate=0.2"   # change the risk service while it runs
 make investcheck   # every suspicious decision has one result or one DLQ entry
+make sink SINKS=2 STRATEGY=copy   # Postgres sink replicas (needs `make up`); `make psql`, `make sinkcheck`
+make sinkbench   # phase 7: strategies x batch sizes against a backlog
+make sinkrun SINK_SCENARIO=slowdb   # phase 7 runs: steady, slowdb, kill (wipes the broker and Postgres)
 make investigate SCENARIO=degrade   # phase 6 runs: steady, degrade, failures, kill (wipes the broker)
 make down
 ```
@@ -141,6 +144,59 @@ decisions --> investigator (group fraud-investigator, N replicas) --calls--> ris
 
 Run the four phase 6 scenarios with `make investigate SCENARIO=steady|degrade|failures|kill` (each resets the stack; `scripts/investigate-all.sh` runs them all in a row). Knobs: `RATE` (1000 tx/s), `DURATION` (180 s), `FRAUD` (0.05), `INVESTIGATORS`. They write a sample every 5 s to `docs/results/phase-6-<scenario>.tsv`. `degrade` raises the service latency to 500 ms + up to 2 s at 60 s and restores it at 125 s; `failures` runs with 30% 500s and 10% timeouts; `kill` runs 2 replicas with 5% errors and `docker kill`s each once. In Grafana (http://localhost:3000) the bottom panels show in-flight calls, pending records, paused partitions, calls by outcome, p50/p99, retries by level, the DLQ, the investigator lag and the engine throughput next to it. Results: [docs/results/phase-6.md](docs/results/phase-6.md).
 
+### Postgres sink
+
+`cmd/sink` is another consumer group (`fraud-sink`, read_committed) that reads `decisions` and `investigation-results` and writes them to Postgres in batches. Postgres 17 runs in the compose stack (`make up`); the schema is `migrations/001_init.sql`, applied when the container starts with an empty data directory. Results of the runs are in [docs/results/phase-7.md](docs/results/phase-7.md).
+
+```
+decisions ------------+
+                      +--> sink (group fraud-sink, N replicas) --one transaction per batch--> Postgres
+investigation-results +        |                                   decisions, investigations
+                               +-- after COMMIT: commit the Kafka offsets
+```
+
+**Schema: two tables, not one.** `decisions` (transaction ID as `uuid` primary key, card ID, decision, rules, processed-at) and `investigations` (transaction ID primary key, card ID, score, verdict, attempts, latency, investigated-at). The alternative was nullable investigation columns on `decisions`, filled by an update. Two tables win here because each topic is a plain insert-only stream (an update rewrites the whole row, leaves a dead tuple and writes more WAL), the two topics are read independently so a result can arrive before its decision (no ordering dependency, and no foreign key for the same reason), and `decisions` stays narrow. The price is a join (`USING (transaction_id)`) to see a decision with its outcome.
+
+**Indexes: the primary key plus `decisions (card_id, processed_at DESC)`**, for "what did this card do lately". Every extra index is paid on every insert: one more b-tree insert, more WAL and more cache. The card index is the expensive kind because cards are random, so each row lands on a different leaf page (the UUID v7 primary key is time ordered and always appends). Measured in phase 7: dropping it made the load 19% (COPY) to 43% (multi-row) faster. Add an index only when a query needs it; a partial index on `decision = 'suspicious'` would be cheap (about 1% of the rows) if suspicious decisions are what gets queried.
+
+**Batching.** Records are collected until `-batch-size` records or until the oldest one is `-batch-interval` old, whichever comes first (`internal/sink/batch.go`), then written in one database transaction. Size sets the throughput (fewer round trips, commits and WAL flushes per row); the interval caps the latency when traffic is low: a row waits at most the interval plus the write, so at 200 ms a quiet topic still shows up in Postgres within about 0.2 s. The cost of a big batch is more rows to repeat after a crash (harmless, see below) and a longer transaction.
+
+**Strategies** (`-strategy`, `make sink STRATEGY=multi`), all inside the batch's one transaction:
+
+| Strategy | What it does |
+|---|---|
+| `row` | one `INSERT ... ON CONFLICT DO NOTHING` per row, one round trip each. The baseline. |
+| `multi` | multi-row `INSERT ... VALUES (...),(...) ON CONFLICT DO NOTHING`, as many rows per statement as the 65,535 bind parameters allow. |
+| `copy` (default) | `COPY` into a temporary staging table, then `INSERT ... SELECT ... ON CONFLICT DO NOTHING`. `COPY` alone cannot do `ON CONFLICT`: one repeated key aborts the entire load, so the staging table (no unique index, takes anything) is the buffer that lets Postgres skip the duplicates. |
+| `discard` | writes nothing, only commits offsets: the ceiling of everything before the database. Benchmarks only. |
+
+**Idempotent, and effectively-once.** The primary key is the transaction ID and every write is `ON CONFLICT (transaction_id) DO NOTHING`, so a record read twice inserts nothing the second time, whatever the strategy, even with the same ID twice inside one batch. The first row wins; a repeated decision is identical and a repeated result differs only in `attempts`, `latency_ms` and `investigated_at` (the score is a function of the transaction ID). Offsets are committed only after the database commit, so the only failure is a repeat, never a loss; the long version is the comment at the top of `cmd/sink/main.go`. `make test-db` runs the idempotence test against the compose Postgres for every strategy.
+
+**Backpressure.** The flush runs inside the poll loop. When Postgres is slow (a lock, a CPU limit, a heavy query) the loop sits in the flush, nothing is polled, the client stops fetching, and the backlog stays in Kafka as lag. Memory is bounded by one batch (at most `-batch-size` plus one poll of the same size) and one buffered fetch, however long it lasts. A failed flush is retried with a growing pause (up to 5 s) until it works. While it waits the replica is not polling, so the group can drop it if it exceeds the rebalance timeout (60 s by default); the next owner then repeats from the last committed offsets.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-strategy` | `copy` | `row`, `multi`, `copy` (or `discard`) |
+| `-batch-size` | 5000 | records that trigger a flush |
+| `-batch-interval` | 200ms | age of the oldest record that triggers a flush |
+| `-dsn` | `postgres://fraud:fraud@localhost:5433/fraud` | Postgres connection (`postgres:5432` in compose) |
+| `-group`, `-decisions-topic`, `-results-topic`, `-broker` | `fraud-sink`, ... | as in the other programs |
+| `-exit-when-idle` | 0 | exit after this long without records and print a summary; for benchmarks |
+
+Flags also read `SINK_<NAME>`. `make sink SINKS=2 STRATEGY=multi` starts replicas (scale them up to the 12 partitions); `make sink-logs`, `make sink-stop`.
+
+**Querying the data.** `make psql` opens a shell; for example:
+
+```
+make psql ARGS='-c "SELECT decision, count(*) FROM decisions GROUP BY 1"'
+make psql ARGS='-c "SELECT * FROM decisions WHERE card_id = '"'"'card-42'"'"' ORDER BY processed_at DESC LIMIT 10"'
+make psql ARGS='-c "SELECT d.card_id, d.rules, i.verdict, i.score FROM decisions d JOIN investigations i USING (transaction_id) LIMIT 10"'
+```
+
+`make sinkcheck` (after a run, with the sink lag at 0) runs `scripts/sinkcheck.sql` and compares it with Kafka: rows in `decisions` equal the distinct decision IDs in the topic, rows in `investigations` equal the suspicious transactions that got a result, no transaction ID twice, no investigation without a suspicious decision. Exit status 1 on a difference. The runs are `make sinkbench` (strategies and batch sizes against a backlog) and `make sinkrun SINK_SCENARIO=steady|slowdb|kill`; each wipes the stack and writes to `docs/results/phase-7-*.tsv`.
+
+The dashboard has six more panels: rows written per second by table (and duplicates absorbed), sink lag by topic, flush duration p50 and p99, batch size, flush errors with records buffered, and sink memory.
+
 ### Kill test
 
 `make killtest MODE=exactly-once` (or `at-least-once`; `COUNT=5000000 KILL_RATE=50000`) resets the stack, starts 3 replicas, sends COUNT transactions, `docker kill`s a replica twice during the load and restarts it, waits for lag 0 and runs `make verify`. It exits non-zero on duplicates or missing decisions: expect 0 and 0 in exactly-once and some duplicates in at-least-once. Results and the cost of transactions: [docs/results/phase-4.md](docs/results/phase-4.md).
@@ -162,5 +218,5 @@ The detailed plan (in Portuguese) is in [docs/plano.md](docs/plano.md).
 - [x] 4. Exactly-once and the kill-a-consumer test
 - [x] 5. State with changelog topic, amount and impossible-travel rules
 - [x] 6. Investigation queue
-- [ ] 7. Batch writes to Postgres
+- [x] 7. Batch writes to Postgres
 - [ ] 8. 3 brokers, replication, broker failure, final report
