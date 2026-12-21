@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -25,7 +26,7 @@ import (
 var ruleNames = []string{engine.RuleVelocity, engine.RuleSpike, engine.RuleTravel}
 
 func main() {
-	broker := flag.String("broker", "localhost:9092", "Kafka bootstrap address")
+	broker := flag.String("broker", "localhost:9092", "Kafka bootstrap addresses, comma separated")
 	in := flag.String("topic", "transactions", "transactions topic")
 	out := flag.String("decisions-topic", "decisions", "decisions topic")
 	idle := flag.Duration("idle", 10*time.Second, "stop reading after this long without records")
@@ -119,7 +120,7 @@ func mask(rules []string) (m uint8) {
 
 // read calls fn for every record of the topic from the start, and done after every poll, until idle.
 func read(broker, topic string, idle time.Duration, isolation kgo.IsolationLevel, fn func(*kgo.Record), done func()) {
-	cl, err := kgo.NewClient(kgo.SeedBrokers(broker), kgo.ConsumeTopics(topic),
+	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(broker, ",")...), kgo.ConsumeTopics(topic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()), kgo.FetchIsolationLevel(isolation))
 	if err != nil {
 		log.Fatal(err)

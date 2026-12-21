@@ -1,0 +1,22 @@
+== kill1: rate=20000/s duration=150s kill_at=40s down=50s sent=3000021
+generator summary: sent=3000021 errors=0 elapsed=2m30.009s avg=19999 events/s
+events (unix time):
+  kill 1797859970.297320682 kafka-2
+  start 1797860022.274388376 kafka-2
+leader poll (seconds since the kill, partitions still led by the dead broker):
+  6.7 46
+  13.3 0
+engines and sinks after the run (restarts by the supervisor, and the most frequent error lines of the engines):
+  /fraud-stream-engine-1 state=running exit=0 restarts=0
+  /fraud-stream-engine-2 state=running exit=0 restarts=0
+  /fraud-stream-engine-3 state=running exit=0 restarts=0
+  /fraud-stream-sink-1 state=running exit=0 restarts=0
+  /fraud-stream-sink-2 state=running exit=0 restarts=0
+        1 transaction aborted (rebalance or produce error), the batch of 2983 records will be read again
+engine decisions 3000021.00
+decisions=3000021 distinct=3000021 duplicates=0 unreadable=0
+sent=3000021 missing=0
+exit status 1
+decisions:      postgres rows=3000021 distinct=3000021 duplicated_ids=0 | kafka distinct=3000021
+investigations: postgres rows=0 duplicated_ids=0 orphans=0 | kafka suspicious with result=0
+sinkcheck: OK

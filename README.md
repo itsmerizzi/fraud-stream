@@ -1,36 +1,109 @@
 # fraud-stream
 
-Streaming fraud detection in Go with Kafka. A learning and portfolio project about partitions, consumer groups, exactly-once, backpressure and high throughput. It runs locally with Docker; nothing is paid or deployed in the cloud.
+[![CI](https://github.com/itsmerizzi/fraud-stream/actions/workflows/ci.yml/badge.svg)](https://github.com/itsmerizzi/fraud-stream/actions/workflows/ci.yml)
 
-There is no fixed volume target: the goal is to push the system until it breaks, measure the maximum throughput and find the bottleneck.
+A streaming fraud-detection pipeline in Go on Kafka, built to find out **how much it can take, where it breaks and what it still guarantees when parts of it die**. A generator publishes card transactions, a stateful rules engine decides each one with exactly-once semantics, suspicious cases go to slow investigators with backpressure, retry and a dead-letter queue, and everything lands in Postgres in idempotent batches. Everything runs locally with Docker (nothing is paid or deployed), every number below was measured on one 12-core laptop, and every claim has a run behind it.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    G[Generator<br/>rate + fraud patterns] -->|transactions<br/>keyed by card| K1[(Kafka<br/>3 brokers, RF 3, min ISR 2)]
+    K1 --> E[Rules engine<br/>consumer group, per-card state<br/>Kafka transactions]
+    E -->|decisions + state changelog<br/>one transaction| K1
+    K1 -->|decisions| I[Investigators<br/>backpressure, retry, DLQ]
+    I -->|calls| R[Risk API<br/>slow, limited, flaky]
+    I -->|results, retry, DLQ| K1
+    K1 -->|decisions + results| S[Sink<br/>batch, COPY, ON CONFLICT]
+    S -->|commit, then Kafka offsets| P[(Postgres)]
+    K1 -.->|metrics| M[Prometheus + Grafana]
 ```
-generator --> [transactions] --> rules engine --> [decisions] --> Postgres (batch writes)
- (rate +        keyed by         (consumer group,   (exactly-once,
-  fraud          card ID          per-card state)    Kafka transactions)
-  patterns)                            |
-                                       +--> investigation queue --> slow workers
-                                            (backpressure, retry with backoff, DLQ)
 
-Prometheus + Grafana: throughput, lag per partition, p99 (kafka-exporter for lag)
+- **Generator**: adjustable rate, 1M cards, injected fraud patterns (velocity burst, amount spike, impossible travel) labelled in a header the rules never read.
+- **Rules engine**: per-card state restored from a compacted changelog topic; decisions, state and consumed offsets commit in one Kafka transaction.
+- **Investigators**: another consumer group on `decisions`; a slow external service, rate-limited client, retry topics with backoff and a DLQ.
+- **Sink**: batches (`COPY` into staging, then `INSERT ... ON CONFLICT DO NOTHING`), Kafka offsets committed only after the database commit.
+- **Cluster**: 3 KRaft brokers on one machine, replication factor 3, `min.insync.replicas=2`, producers `acks=all` and idempotent.
+
+Stack: Go, [franz-go](https://github.com/twmb/franz-go), Kafka (KRaft, no Zookeeper), Postgres 17, Prometheus, Grafana, Docker Compose.
+
+## Headline numbers
+
+One shared machine, one run each; read the linked page before quoting a number. The [final report](docs/results/final-report.md) has the bottleneck of every stage.
+
+| Stage | Measured | Details |
+|---|---|---|
+| Rules engine, 1 replica | about 125k events/s (at-least-once and exactly-once, velocity rule only) | [phase 3](docs/results/phase-3.md), [phase 4](docs/results/phase-4.md) |
+| Rules engine, 3 replicas | about 350k events/s (same code) | [phase 3](docs/results/phase-3.md), [phase 4](docs/results/phase-4.md) |
+| Rules engine with changelog and 3 rules, 1 / 3 replicas | ceiling about 92k / 292k events/s | [phase 5](docs/results/phase-5.md) |
+| Postgres sink, 1 replica (COPY, 5,000 rows) | about 26k rows/s, 45k with 2 replicas | [phase 7](docs/results/phase-7.md) |
+| Full pipeline, 1 broker vs 3 brokers | about 20k events/s sustained with 1 or 3 brokers on this machine (the sink and Postgres limit it); end-to-end p99 0.5 s against 4 s | [phase 8](docs/results/phase-8.md) |
+| One broker killed under load | an 8 s write pause, then 3,000,021 sent = 3,000,021 decisions = 3,000,021 Postgres rows | [phase 8](docs/results/phase-8.md) |
+
+## What it demonstrates
+
+| Guarantee | How it was proven |
+|---|---|
+| Exactly-once decisions | SIGKILL of engine replicas mid-load: 5,000,000 sent, 5,000,000 decisions, 0 duplicates, 0 missing (at-least-once: 84 duplicates) ([phase 4](docs/results/phase-4.md)) |
+| State survives a rebalance | 623,422 cards dropped and 623,422 restored from the changelog; replay of the whole topic finds 0 false alarms ([phase 5](docs/results/phase-5.md)) |
+| Every suspicious case ends in a result or the DLQ | Slow, failing and killed risk service: `missing=0 both=0 unknown=0` in four scenarios ([phase 6](docs/results/phase-6.md)) |
+| Idempotent rows | Rows in Postgres equal the distinct decisions in Kafka after sink kills, a locked table and replays ([phase 7](docs/results/phase-7.md)) |
+| Broker failure loses nothing | Kill one broker: an 8 s pause, 0 missing, 0 duplicates. Kill two: writes stop instead of being lost, then everything resumes with 0 missing and 0 duplicates ([phase 8](docs/results/phase-8.md)) |
+
+## Quick start
+
+Requires only Docker (Go never runs on the host; every Go command uses the `golang` image).
+
+```
+make cluster                                  # 3 Kafka brokers, Postgres, Kafka UI :8080, Prometheus :9090, Grafana :3000
+make engine REPLICAS=3                        # rules engine
+make investigator && make sink SINKS=2        # investigation queue and Postgres sink
+make generate RATE=20000 DURATION=60s         # load
+make verify                                   # decisions: duplicates and missing
+make sinkcheck                                # Postgres rows against Kafka
+make down
 ```
 
-- **Generator**: producer with an adjustable rate and injected fraud patterns, writing to topic `transactions` keyed by card ID.
-- **Rules engine**: consumer group with per-card state, restored from a changelog topic (velocity, amount vs average, impossible travel); writes to topic `decisions` with exactly-once.
-- **Investigation queue**: suspicious cases are processed asynchronously by slow workers.
-- **Stress tests**: find the maximum, scale partitions and consumers, kill a consumer mid-run and prove nothing is lost or decided twice.
+`make up` starts one broker instead (light, for development). Everything else, with the design of each part, is under [Reference](#reference) below.
 
-Stack: Go, [franz-go](https://github.com/twmb/franz-go), Kafka in KRaft mode (no Zookeeper), Postgres, Prometheus, Grafana.
+## Phases
 
-## Running
+The detailed plan (in Portuguese) is in [docs/plano.md](docs/plano.md).
+
+- [x] 0. Skeleton
+- [x] 1. Transaction generator
+- [x] 2. Rules engine v1
+- [x] 3. Metrics and the first stress run: [results](docs/results/phase-3.md)
+- [x] 4. Exactly-once and the kill-a-consumer test: [results](docs/results/phase-4.md)
+- [x] 5. State with changelog topic, amount and impossible-travel rules: [results](docs/results/phase-5.md)
+- [x] 6. Investigation queue: [results](docs/results/phase-6.md)
+- [x] 7. Batch writes to Postgres: [results](docs/results/phase-7.md)
+- [x] 8. 3 brokers, replication, broker failure, final report: [results](docs/results/phase-8.md), [final report](docs/results/final-report.md)
+
+## Reference
+
+Run instructions and design details, by component.
+
+## Kafka cluster
+
+`make cluster` starts 3 brokers from `docker-compose.yml` plus the override `docker-compose.cluster.yml` (`make up` starts the single-broker development setup). Once the cluster containers exist, every `make` target and script uses the override by itself (`make up CLUSTER=0|1` forces it); the broker containers are `kafka` (node 1), `kafka-2` and `kafka-3`, reachable from the host at `localhost:9092`, `:9094` and `:9095`. `make topics-describe` shows leaders, replicas and ISR.
+
+- **Combined nodes.** Each node is broker and controller: a separate quorum would need 3 more containers on a machine that already runs the whole pipeline, and for failure tests it is the harsher case (killing a node removes a broker and a quorum voter together). The metadata quorum needs 2 of 3 voters.
+- **Durability.** Replication factor 3 and `min.insync.replicas=2` are the broker defaults, so every topic the programs create has them, and the offsets and transaction-state topics are set to match. Producers use `acks=all` and idempotence. One broker can fail without pausing writes; with two down, writes are refused rather than accepted on a single copy.
+- **Restart policy.** The override sets `restart: on-failure` on the engine, investigator and sink: the programs exit on errors they cannot recover from, and something has to start them again; results in [phase 8](docs/results/phase-8.md).
+- **Programs** take a comma-separated `-broker` list.
+- **Metrics.** The dashboard has three cluster panels: under-replicated partitions and partitions below the min ISR, brokers up and partitions without a leader, and the smallest ISR per topic with the partitions led by each broker. The exporter does not expose the active controller or ISR shrink events, so an ISR shrink shows as the ISR line dropping.
+- `make clusterrun SCENARIO=throughput|kill1|kill2` runs the phase 8 tests (`scripts/cluster.sh`; they wipe the stack).
+
+## Running (all commands)
 
 Requires only Docker. Go is never installed on the host; every Go command runs in the `golang` image.
 
 ```
-make up       # Kafka (1 broker, KRaft), Postgres :5433, Kafka UI http://localhost:8080, Prometheus :9090, Grafana http://localhost:3000
+make up       # Kafka (1 broker, KRaft; `make cluster` starts 3), Postgres :5433, Kafka UI http://localhost:8080, Prometheus :9090, Grafana http://localhost:3000
 make topics   # list topics in the broker
+make cluster  # 3 brokers, replication 3, min ISR 2 (phase 8); `make topics-describe`
+make clusterrun SCENARIO=kill1 CLUSTER=1   # phase 8 runs: throughput, kill1, kill2 (wipe the stack)
 make test     # go test
 make generate RATE=5000 DURATION=30s   # publish transactions (needs `make up`)
 make engine REPLICAS=3   # rules engine replicas (needs `make up`)
@@ -206,17 +279,3 @@ The dashboard has six more panels: rows written per second by table (and duplica
 `make up` also starts Prometheus (http://localhost:9090), kafka-exporter (consumer lag per partition) and Grafana (http://localhost:3000, anonymous viewer, no login). The dashboard `fraud-stream` is provisioned from `grafana/dashboards/fraud-stream.json` and is the home page: throughput in and out, lag per partition, p50/p99 latency, decisions by result, rebalances and dropped state, batch size. The generator (containers `generator-1..8`) and every engine replica serve `/metrics` on `:2112` (`-metrics-addr`); the engine also serves `/debug/pprof` there.
 
 `make stress REPLICAS=1` starts the replicas, then steps the rate with 6 generator containers, 90 s per step, and prints one row per step: produced/consumed events/s, lag, lag growth and p99. It stops after the first rate where lag keeps growing. Options: `RATES="50000 100000 200000"`, `STEP=90`, `GENERATORS=6`. Start from a fresh topic (`make down && make up`) for every run. While a load is running, `make profile` prints a 30 s CPU profile of one engine replica. Results and the bottleneck analysis: [docs/results/phase-3.md](docs/results/phase-3.md).
-
-## Phases
-
-The detailed plan (in Portuguese) is in [docs/plano.md](docs/plano.md).
-
-- [x] 0. Skeleton
-- [x] 1. Transaction generator
-- [x] 2. Rules engine v1
-- [x] 3. Metrics and the first stress run
-- [x] 4. Exactly-once and the kill-a-consumer test
-- [x] 5. State with changelog topic, amount and impossible-travel rules
-- [x] 6. Investigation queue
-- [x] 7. Batch writes to Postgres
-- [ ] 8. 3 brokers, replication, broker failure, final report

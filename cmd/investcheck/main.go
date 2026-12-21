@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -24,7 +25,7 @@ import (
 )
 
 func main() {
-	broker := flag.String("broker", "localhost:9092", "Kafka bootstrap address")
+	broker := flag.String("broker", "localhost:9092", "Kafka bootstrap addresses, comma separated")
 	decisions := flag.String("decisions", "decisions", "decisions topic")
 	results := flag.String("results", "investigation-results", "results topic")
 	dlq := flag.String("dlq", "investigations-dlq", "dead-letter topic")
@@ -32,7 +33,7 @@ func main() {
 	strict := flag.Bool("strict", false, "also fail on more than one record per transaction")
 	flag.Parse()
 
-	cl, err := kgo.NewClient(kgo.SeedBrokers(*broker), kgo.ConsumeTopics(*decisions, *results, *dlq),
+	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(*broker, ",")...), kgo.ConsumeTopics(*decisions, *results, *dlq),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		kgo.FetchIsolationLevel(kgo.ReadCommitted()))
 	if err != nil {

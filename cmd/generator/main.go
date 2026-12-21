@@ -30,7 +30,7 @@ import (
 
 func main() {
 	var (
-		broker     = flag.String("broker", "localhost:9092", "Kafka bootstrap address")
+		broker     = flag.String("broker", "localhost:9092", "Kafka bootstrap addresses, comma separated")
 		topic      = flag.String("topic", "transactions", "topic to publish to")
 		partitions = flag.Int("partitions", 12, "partitions, used only when the topic is created")
 		cards      = flag.Int("cards", 1_000_000, "card pool size")
@@ -65,7 +65,7 @@ func main() {
 	}
 
 	opts := []kgo.Opt{
-		kgo.SeedBrokers(*broker),
+		kgo.SeedBrokers(strings.Split(*broker, ",")...),
 		kgo.DefaultProduceTopic(*topic),
 		kgo.ProducerLinger(*linger),
 		kgo.ProducerBatchMaxBytes(int32(*batchBytes)),

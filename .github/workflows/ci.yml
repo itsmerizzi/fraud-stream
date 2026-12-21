@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    services:
+      # For the sink integration test (the same image as docker-compose.yml).
+      postgres:
+        image: postgres:17.5-alpine
+        env:
+          POSTGRES_USER: fraud
+          POSTGRES_PASSWORD: fraud
+          POSTGRES_DB: fraud
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fraud -d fraud"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod # the Go version the repo declares (the images in the Makefile use the same line)
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.15.0 # the same as LINT_IMAGE in the Makefile
+      - name: go test
+        run: go test ./...
+      - name: Postgres integration test
+        env:
+          SINK_TEST_DSN: postgres://fraud:fraud@localhost:5432/fraud
+        run: |
+          psql "$SINK_TEST_DSN" -v ON_ERROR_STOP=1 -f migrations/001_init.sql
+          go test -count=1 -v -run TestWriteIsIdempotent ./internal/sink/

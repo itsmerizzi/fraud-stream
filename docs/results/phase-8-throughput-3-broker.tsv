@@ -1,0 +1,3 @@
+brokers	target/s	produced/s	engine_decisions/s	sink_rows/s	engine_lag_growth/s	sink_lag_growth/s	engine_p99_s	verdict
+3	20000	17868	20460	19325	-488	1462	4.03	GROWING
+3	30000	26695	29255	13508	-269	17458	4.05	GROWING

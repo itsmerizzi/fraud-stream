@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -20,13 +21,13 @@ import (
 )
 
 func main() {
-	broker := flag.String("broker", "localhost:9092", "Kafka bootstrap address")
+	broker := flag.String("broker", "localhost:9092", "Kafka bootstrap addresses, comma separated")
 	topic := flag.String("topic", "decisions", "decisions topic")
 	sent := flag.Int("sent", 0, "transactions the generator sent (0 = do not count missing)")
 	idle := flag.Duration("idle", 10*time.Second, "stop after this long without records")
 	flag.Parse()
 
-	cl, err := kgo.NewClient(kgo.SeedBrokers(*broker), kgo.ConsumeTopics(*topic),
+	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(*broker, ",")...), kgo.ConsumeTopics(*topic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		kgo.FetchIsolationLevel(kgo.ReadCommitted()))
 	if err != nil {

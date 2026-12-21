@@ -3,10 +3,23 @@ DOCKER_GO := docker run --rm -v $(CURDIR):/app -w /app -v fs-gomod:/go/pkg/mod -
 GO := $(DOCKER_GO) $(GO_IMAGE)
 LINT_IMAGE := golangci/golangci-lint:v2.15.0
 
-.PHONY: sink sink-logs sink-stop psql sinkcheck sinkbench sinkrun test-db investigator investigator-logs investigator-stop risk-set investcheck investigate statecheck killtest verify stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
+# CLUSTER=1 runs every compose command against the 3-broker override (docker-compose.cluster.yml).
+# Default: on when the cluster containers exist (so `make engine` after `make cluster` needs nothing
+# extra), off otherwise. Force it with `make up CLUSTER=0|1`.
+CLUSTER ?= $(if $(shell docker ps -aq --filter name=fraud-stream-kafka-2),1,0)
+export CLUSTER
+ifeq ($(CLUSTER),1)
+export COMPOSE_FILE := docker-compose.yml:docker-compose.cluster.yml
+endif
 
+.PHONY: cluster clusterrun topics-describe sink sink-logs sink-stop psql sinkcheck sinkbench sinkrun test-db investigator investigator-logs investigator-stop risk-set investcheck investigate statecheck killtest verify stress profile up down topics generate engine engine-logs engine-stop lag detection test fmt vet lint tidy
+
+# Single broker (development). `make cluster` starts 3 brokers instead (replication 3, min ISR 2).
 up:
 	docker compose up -d --wait
+
+cluster:
+	$(MAKE) up CLUSTER=1
 
 down:
 	docker compose --profile "*" down
@@ -14,6 +27,15 @@ down:
 # Lists the topics in the broker.
 topics:
 	docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:19092 --list
+
+# Partitions, leaders, replicas and ISR of every topic.
+topics-describe:
+	docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:19092 --describe
+
+# Phase 8 runs (wipe the stack): SCENARIO throughput (CLUSTER=0 or 1), kill1 or kill2 (need CLUSTER=1).
+# Example: make clusterrun SCENARIO=kill1 CLUSTER=1
+clusterrun:
+	scripts/cluster.sh $(SCENARIO)
 
 # Publishes simulated transactions. Example: make generate RATE=5000 DURATION=30s ARGS="-fraud-ratio=0.05"
 RATE ?= 0

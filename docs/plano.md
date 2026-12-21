@@ -25,4 +25,4 @@ Tecnologia: Go com franz-go (`github.com/twmb/franz-go`); estado em memória por
 5. **Estado com changelog e novas regras.** Pronto quando: o estado é restaurado de um tópico changelog após rebalance e as regras de valor e de viagem impossível funcionam.
 6. **Fila de investigação.** Pronto quando: workers lentos consomem os casos suspeitos com backpressure, retry com backoff e DLQ, e uma falha forçada termina na DLQ.
 7. **Escrita em lote no Postgres.** Pronto quando: as decisões são gravadas em lote no Postgres e a contagem bate com o tópico `decisions`.
-8. **3 brokers e relatório final.** Pronto quando: o cluster tem 3 brokers com replicação, a queda de um broker não perde dados, e o relatório final traz o máximo medido e o gargalo.
+8. **3 brokers e relatório final.** (Concluída.) Pronto quando: o cluster tem 3 brokers com replicação, a queda de um broker não perde dados, e o relatório final traz o máximo medido e o gargalo.
