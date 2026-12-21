@@ -86,6 +86,7 @@ services:
       GEN_BROKER: kafka:19092,kafka-2:19092,kafka-3:19092
 
   engine:
+    restart: on-failure # exits when a Kafka call fails for good (a broker is down): the supervisor starts it again
     depends_on:
       kafka-2:
         condition: service_healthy
@@ -95,6 +96,7 @@ services:
       ENGINE_BROKER: kafka:19092,kafka-2:19092,kafka-3:19092
 
   investigator:
+    restart: on-failure # exits when a Kafka call fails for good (a broker is down): the supervisor starts it again
     depends_on:
       kafka-2:
         condition: service_healthy
@@ -104,6 +106,7 @@ services:
       INVESTIGATOR_BROKER: kafka:19092,kafka-2:19092,kafka-3:19092
 
   sink:
+    restart: on-failure # exits when a Kafka call fails for good (a broker is down): the supervisor starts it again
     depends_on:
       kafka-2:
         condition: service_healthy

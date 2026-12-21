@@ -6,7 +6,7 @@
 #   scripts/cluster.sh kill1        SIGKILL kafka-2 at KILL_AT s, start it again DOWN s later         (b)
 #   scripts/cluster.sh kill2        SIGKILL kafka-2 and kafka-3 together, start them DOWN s later      (c)
 # Knobs (environment): RATES (throughput steps, 20000 ... 80000), SINKS (sink replicas: 4 for throughput, 2 for the kill runs), STEP s (90), RATE tx/s (20000, kill runs),
-# DURATION s (kill runs: 150 for kill1, 180 for kill2), KILL_AT s (40), DOWN s (50 for kill1, 60 for kill2).
+# INVESTIGATORS (1 for throughput, 0 for the kill runs: at 80 calls/s per replica the investigators need far longer than a run to finish the suspicious decisions, and sinkcheck would compare unfinished work), DURATION s (kill runs: 150 for kill1, 180 for kill2), KILL_AT s (40), DOWN s (50 for kill1, 60 for kill2).
 # Exit status is sinkcheck's (kill runs).
 set -eu
 export LC_ALL=C # awk prints decimal points, not commas
@@ -21,9 +21,9 @@ STEP=${STEP:-90}
 RATES=${RATES:-"20000 30000 40000 50000 60000 80000"}
 GENS=${GENS:-4}
 case $SCENARIO in
-  throughput) OUT=docs/results/phase-8-throughput-$BROKERS-broker; SINKS=${SINKS:-4} ;;
-  kill1) OUT=docs/results/phase-8-kill1; SINKS=${SINKS:-2}; DURATION=${DURATION:-150}; DOWN=${DOWN:-50} ;;
-  kill2) OUT=docs/results/phase-8-kill2; SINKS=${SINKS:-2}; DURATION=${DURATION:-180}; DOWN=${DOWN:-60} ;;
+  throughput) OUT=docs/results/phase-8-throughput-$BROKERS-broker; SINKS=${SINKS:-4}; INVESTIGATORS=${INVESTIGATORS:-1} ;;
+  kill1) OUT=docs/results/phase-8-kill1; INVESTIGATORS=${INVESTIGATORS:-0}; SINKS=${SINKS:-2}; DURATION=${DURATION:-150}; DOWN=${DOWN:-50} ;;
+  kill2) OUT=docs/results/phase-8-kill2; INVESTIGATORS=${INVESTIGATORS:-0}; SINKS=${SINKS:-2}; DURATION=${DURATION:-180}; DOWN=${DOWN:-60} ;;
   *) echo "unknown scenario $SCENARIO"; exit 2 ;;
 esac
 [ "$SCENARIO" = throughput ] || [ "$CLUSTER" = 1 ] || { echo "$SCENARIO needs CLUSTER=1"; exit 2; }
@@ -48,7 +48,7 @@ start_stack() {
   rm -f "$OUT".*
   docker compose up -d --wait
   docker compose --profile engine up -d --scale engine=3 engine
-  docker compose --profile investigator up -d riskapi investigator
+  [ "$INVESTIGATORS" -gt 0 ] && docker compose --profile investigator up -d --scale investigator="$INVESTIGATORS" riskapi investigator
   sleep 30 # compile, topic creation
   docker compose --profile sink up -d --scale sink="$SINKS" sink
   sleep 20 # compile, join and assignment
@@ -60,7 +60,7 @@ drain() {
   i=0
   while [ $i -lt ${1:-120} ] && [ $calm -lt 2 ]; do
     e=$(n "$ELAG"); s=$(n "$SLAG"); v=$(n "$ILAG")
-    if awk -v e="$e" -v s="$s" -v v="$v" 'BEGIN { exit !(e != "-" && e <= 0 && s != "-" && s <= 12 && v != "-" && v <= 12) }'; then calm=$((calm + 1)); else calm=0; fi
+    if awk -v e="$e" -v s="$s" -v v="$v" -v inv="$INVESTIGATORS" 'BEGIN { exit !(e != "-" && e <= 0 && s != "-" && s <= 12 && (v == "-" && inv == 0 || v != "-" && v <= 12)) }'; then calm=$((calm + 1)); else calm=0; fi
     i=$((i + 1))
     sleep 5
   done
@@ -166,10 +166,10 @@ GENSUM=$(sed -n 's/^summary: //p' "$OUT-generator.log")
 docker rm -f generator-1 >/dev/null
 echo "generator: $GENSUM"
 
-# What happened to the services while the brokers were gone (an engine exits when ending a transaction fails).
-docker compose --profile '*' ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | grep -E '^(engine|investigator|sink) ' | sort | uniq -c >"$OUT.services"
+# What happened to the engines and sinks while the brokers were gone (an engine exits when ending a transaction fails).
+{ docker compose --profile "*" ps -aq engine sink | xargs docker inspect -f "{{.Name}} state={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}"; docker compose --profile engine logs engine 2>&1 | grep -E "fatal|error|Error|exit status" | grep -v "events/s" | sed "s/^[^|]*| [0-9/]* [0-9:]* //" | cut -c1-200 | sort | uniq -c | sort -rn | head -6; } >"$OUT.services"
 docker compose --profile engine up -d --scale engine=3 engine >/dev/null 2>&1 || true
-docker compose --profile investigator up -d riskapi investigator >/dev/null 2>&1 || true
+[ "$INVESTIGATORS" -gt 0 ] && docker compose --profile investigator up -d --scale investigator="$INVESTIGATORS" riskapi investigator >/dev/null 2>&1 || true
 docker compose --profile sink up -d --scale sink="$SINKS" sink >/dev/null 2>&1 || true
 
 echo "draining"
@@ -187,7 +187,7 @@ sleep 10 # a last flush
   echo "generator summary: $GENSUM"
   echo "events (unix time):"; sed 's/^/  /' "$EVENTS"
   [ -f "$OUT.leaders" ] && echo "leader poll (seconds since the kill, partitions still led by the dead broker):" && sed 's/^/  /' "$OUT.leaders"
-  echo "services after the brokers were back (count state exit-code):"; sed 's/^/  /' "$OUT.services"
+  echo "engines and sinks after the run (restarts by the supervisor, and the most frequent error lines of the engines):"; sed "s/^/  /" "$OUT.services"
   echo "engine decisions $(n 'sum(engine_decisions_total)')"
 } >"$OUT.txt"
 status=0
