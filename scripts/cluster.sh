@@ -1,11 +1,11 @@
 #!/bin/sh
 # Phase 8 runs. Every scenario resets the stack (it wipes the broker and Postgres), starts 3 engine
-# replicas, 1 investigator and 2 sink replicas, and writes docs/results/phase-8-<name>.{tsv,txt}.
+# replicas, 1 investigator and SINKS sink replicas, and writes docs/results/phase-8-<name>.{tsv,txt}.
 # Run it through make: CLUSTER=1 uses the 3-broker override (docker-compose.cluster.yml), CLUSTER=0 one broker.
 #   scripts/cluster.sh throughput   rate ramp of the full pipeline; the name has the broker count     (a)
 #   scripts/cluster.sh kill1        SIGKILL kafka-2 at KILL_AT s, start it again DOWN s later         (b)
 #   scripts/cluster.sh kill2        SIGKILL kafka-2 and kafka-3 together, start them DOWN s later      (c)
-# Knobs (environment): RATES (throughput steps, 30000 ... 90000), STEP s (60), RATE tx/s (20000, kill runs),
+# Knobs (environment): RATES (throughput steps, 20000 ... 80000), SINKS (sink replicas: 4 for throughput, 2 for the kill runs), STEP s (90), RATE tx/s (20000, kill runs),
 # DURATION s (kill runs: 150 for kill1, 180 for kill2), KILL_AT s (40), DOWN s (50 for kill1, 60 for kill2).
 # Exit status is sinkcheck's (kill runs).
 set -eu
@@ -17,13 +17,13 @@ BROKERS=1
 PROM=http://localhost:9090/api/v1/query
 RATE=${RATE:-20000}
 KILL_AT=${KILL_AT:-40}
-STEP=${STEP:-60}
-RATES=${RATES:-"30000 45000 60000 75000 90000"}
+STEP=${STEP:-90}
+RATES=${RATES:-"20000 30000 40000 50000 60000 80000"}
 GENS=${GENS:-4}
 case $SCENARIO in
-  throughput) OUT=docs/results/phase-8-throughput-$BROKERS-broker ;;
-  kill1) OUT=docs/results/phase-8-kill1; DURATION=${DURATION:-150}; DOWN=${DOWN:-50} ;;
-  kill2) OUT=docs/results/phase-8-kill2; DURATION=${DURATION:-180}; DOWN=${DOWN:-60} ;;
+  throughput) OUT=docs/results/phase-8-throughput-$BROKERS-broker; SINKS=${SINKS:-4} ;;
+  kill1) OUT=docs/results/phase-8-kill1; SINKS=${SINKS:-2}; DURATION=${DURATION:-150}; DOWN=${DOWN:-50} ;;
+  kill2) OUT=docs/results/phase-8-kill2; SINKS=${SINKS:-2}; DURATION=${DURATION:-180}; DOWN=${DOWN:-60} ;;
   *) echo "unknown scenario $SCENARIO"; exit 2 ;;
 esac
 [ "$SCENARIO" = throughput ] || [ "$CLUSTER" = 1 ] || { echo "$SCENARIO needs CLUSTER=1"; exit 2; }
@@ -50,7 +50,7 @@ start_stack() {
   docker compose --profile engine up -d --scale engine=3 engine
   docker compose --profile investigator up -d riskapi investigator
   sleep 30 # compile, topic creation
-  docker compose --profile sink up -d --scale sink=2 sink
+  docker compose --profile sink up -d --scale sink="$SINKS" sink
   sleep 20 # compile, join and assignment
 }
 
@@ -68,7 +68,7 @@ drain() {
 
 if [ "$SCENARIO" = throughput ]; then
   start_stack
-  echo "== throughput: $BROKERS broker(s), engine 3, investigator 1, sink 2, steps $RATES, ${STEP}s each"
+  echo "== throughput: $BROKERS broker(s), engine 3, investigator 1, sink $SINKS, steps $RATES, ${STEP}s each"
   printf 'brokers\ttarget/s\tproduced/s\tengine_decisions/s\tsink_rows/s\tengine_lag_growth/s\tsink_lag_growth/s\tengine_p99_s\tverdict\n' >"$OUT.tsv"
   for rate in $RATES; do
     each=$((rate / GENS))
@@ -78,7 +78,8 @@ if [ "$SCENARIO" = throughput ]; then
       i=$((i + 1))
     done
     sleep $((STEP - 5)) # measure the last 30 s, before the generators stop
-    el=$(q "$ELAG"); el0=$(q "$ELAG offset 30s"); sl=$(q "$SLAG"); sl0=$(q "$SLAG offset 30s")
+    # Lag averaged over 15 s (the sink lag is a sawtooth of batches), now and 30 s earlier.
+    el=$(q "avg_over_time($ELAG[15s:5s])"); el0=$(q "avg_over_time($ELAG[15s:5s] offset 30s)"); sl=$(q "avg_over_time($SLAG[15s:5s])"); sl0=$(q "avg_over_time($SLAG[15s:5s] offset 30s)")
     eg=$(awk -v a="${el:-0}" -v b="${el0:-0}" 'BEGIN { printf "%.0f", (a - b) / 30 }')
     sg=$(awk -v a="${sl:-0}" -v b="${sl0:-0}" 'BEGIN { printf "%.0f", (a - b) / 30 }')
     p=$(q 'sum(rate(generator_records_produced_total[30s]))')
@@ -90,7 +91,7 @@ if [ "$SCENARIO" = throughput ]; then
     printf '%s\t%s\t%.0f\t%.0f\t%.0f\t%s\t%s\t%.2f\t%s\n' "$BROKERS" "$rate" "${p:-0}" "${d:-0}" "${w:-0}" "$eg" "$sg" "${p99:-0}" "$verdict" | tee -a "$OUT.tsv"
     i=1
     while [ $i -le "$GENS" ]; do docker wait generator-$i >/dev/null 2>&1 || true; i=$((i + 1)); done
-    [ "$verdict" = flat ] || break
+    [ "$verdict" = flat ] || [ "$rate" = "${RATES%% *}" ] || break # the first step also warms up, so it never ends the ramp
     drain 24
   done
   docker compose --profile '*' down >/dev/null 2>&1
@@ -169,7 +170,7 @@ echo "generator: $GENSUM"
 docker compose --profile '*' ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | grep -E '^(engine|investigator|sink) ' | sort | uniq -c >"$OUT.services"
 docker compose --profile engine up -d --scale engine=3 engine >/dev/null 2>&1 || true
 docker compose --profile investigator up -d riskapi investigator >/dev/null 2>&1 || true
-docker compose --profile sink up -d --scale sink=2 sink >/dev/null 2>&1 || true
+docker compose --profile sink up -d --scale sink="$SINKS" sink >/dev/null 2>&1 || true
 
 echo "draining"
 drain 120
